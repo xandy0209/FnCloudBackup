@@ -1,0 +1,11 @@
+#!/bin/bash
+# 安装前钩子（root）：准备数据目录、把旧目录里的 rclone 二进制备好可执行副本。
+# 幂等、不覆盖已存在的配置/清单/日志；任何异常都不阻断安装。
+DATA_DIR="${PB_DATA_DIR:-/vol1/1000/dockers/rclone-photo-backup}"
+mkdir -p "$DATA_DIR/logs" 2>/dev/null
+if [ -f "$DATA_DIR/rclone-linux-amd64" ] && [ ! -x "$DATA_DIR/rclone" ]; then
+  cp -f "$DATA_DIR/rclone-linux-amd64" "$DATA_DIR/rclone" 2>/dev/null \
+    && chmod 755 "$DATA_DIR/rclone" 2>/dev/null
+fi
+echo "$(date '+%F %T') [install_init] ok (data=$DATA_DIR)" >> "$DATA_DIR/logs/app.log" 2>/dev/null
+exit 0

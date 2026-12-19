@@ -1,0 +1,23 @@
+#!/bin/bash
+# 卸载钩子：停掉本应用起的后端与网关进程；数据目录（配置、清单、日志、趋势库）
+# 故意保留，方便重装后无缝续传。需要彻底清除时手动删除数据目录即可。
+# 不碰任何其他应用/官方服务。
+DATA_DIR="${PB_DATA_DIR:-/vol1/1000/dockers/rclone-photo-backup}"
+
+for f in "$DATA_DIR/gw.pid" "$DATA_DIR/pb.pid"; do
+  [ -f "$f" ] || continue
+  p="$(head -n 1 "$f" 2>/dev/null | tr -d '[:space:]')"
+  [ -n "${p:-}" ] || continue
+  if kill -0 "$p" 2>/dev/null; then
+    kill "$p" 2>/dev/null
+    i=0
+    # 后端会先优雅中止 rclone（最多约 20s）
+    while [ $i -lt 120 ] && kill -0 "$p" 2>/dev/null; do
+      sleep 0.2
+      i=$((i + 1))
+    done
+    kill -0 "$p" 2>/dev/null && kill -9 "$p" 2>/dev/null
+  fi
+done
+rm -f "$DATA_DIR/gw.pid" "$DATA_DIR/pb.pid" 2>/dev/null
+exit 0

@@ -1,0 +1,99 @@
+# Fn资料云备份（fnphoto-backup）
+
+飞牛 fnOS 上的本地目录 → 云端增量备份应用：通过 OpenList（WebDAV）把 NAS 上的照片、文档等目录每天自动备份到云端，并提供一个网页控制面板实时查看进度、速度与历史记录。
+
+## 功能特性
+
+- **多条目录映射**：可配置多组「本地目录 → 云端目录」，逐条启用/停用，备份时按顺序执行。
+- **定时 + 手动备份**：每天指定时间（北京时间）自动执行，也可在面板一键「立即备份」。
+- **增量且只增不删**：调用 `rclone copy --size-only`，只上传新增或大小变化的文件，不删除云端已有文件。
+- **断点续传**：暂停/停止会优雅中止当前 rclone 进程（SIGINT），已传完的文件下次自动跳过。
+- **实时面板**：本次进度、剩余文件数与大小、实时速率、预计剩余时间、上传速度趋势图、最近备份记录与运行日志。
+- **企微通知**：可配置企业微信机器人 Webhook，备份失败/完成时推送提醒。
+- **软件自动更新**：定时检查 GitHub Release，发现新版本后自动下载 `.fpk`、校验 `.sha256`，在空闲时调用 fnOS 自带的 `appcenter-cli install-fpk` 完成升级（不会打断正在进行的备份）。
+- **目录选择器**：本地与云端目录均在弹窗内可视化选择，无需手输路径。
+
+## 安装
+
+从 [Releases](https://github.com/xandy0209/CloudBackup/releases) 下载最新的 `fnphoto-backup-<版本>.fpk`，在 fnOS 应用中心选择「手动安装」安装；或在 NAS 宿主机上执行：
+
+```bash
+/usr/trim/bin/appcenter-cli install-fpk /path/to/fnphoto-backup-1.2.0.fpk
+```
+
+应用数据保存在 `/vol1/1000/dockers/rclone-photo-backup`（可在启动参数 `--data-dir` 中修改）：
+
+| 文件/目录 | 说明 |
+| --- | --- |
+| `app-config.json` | 应用配置（目录映射、定时、并发、Webhook、自动更新开关等） |
+| `pb.db` | SQLite 数据库（已同步清单、备份记录、速率采样） |
+| `rclone.conf` | 云端 remote 配置（OpenList WebDAV） |
+| `logs/` | 运行日志 |
+| `updates/` | 自动更新下载的安装包与安装日志 |
+| `update-state.json` | 最近检查/安装记录 |
+| `update-pending.json` | 升级进行中的标记文件，新版本启动后据此确认升级结果 |
+
+## 使用
+
+打开桌面图标进入控制面板：
+
+- 顶部：状态胶囊、`立即备份` / `暂停` / `停止`、`配置`。
+- 首页：传输概览、上传速度趋势、正在传输、最近备份记录、运行日志。
+- `配置` 弹窗内分三个区域，各自独立保存：
+  1. **备份目录映射**：添加/删除/启用映射，配置本地目录与云端目录。
+  2. **定时与设置**：每日定时开关与时间、并发传输数、失败通知 Webhook。
+  3. **软件更新**：自动更新开关、当前版本、`检查更新`、新版本说明、`立即更新`、上次检查/安装结果。
+
+## 自动更新说明
+
+- 默认每 6 小时检查一次 `https://api.github.com/repos/xandy0209/CloudBackup/releases/latest`（启动后约 25 秒首次检查）。
+- 仅当 Release 标签（`vX.Y.Z`）高于当前版本、且同时包含 `fnphoto-backup-<版本>.fpk` 与对应的 `.sha256` 文件时才会安装。
+- 下载后校验 sha256，校验失败不会执行安装；安装前会等待备份任务空闲。
+- 通过 fnOS 自带 `/usr/trim/bin/appcenter-cli install-fpk <fpk>` 升级，安装成功由新版本启动时确认并写入历史记录。
+- 可在配置弹窗关闭「自动更新」，关闭后仍可手动点击「检查更新」。安装过程中应用会重启。
+- 更新失败会回写错误原因并自动退避重试；手动更新可随时重试。
+
+### 发布新版本（维护者）
+
+1. 修改 `src/backend/pb_server.py` 的 `APP_VERSION`，构建安装包：
+   ```bash
+   python3 tools/build_fpk.py X.Y.Z
+   ```
+2. 生成 `dist/fnphoto-backup-X.Y.Z.fpk` 与 `dist/fnphoto-backup-X.Y.Z.fpk.sha256`。
+3. 创建 GitHub Release，标签为 `vX.Y.Z`，上传上述两个文件作为 Release Assets（文件名必须与版本号一致）。
+
+## 环境变量
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `PB_UPDATE_REPO` | `xandy0209/CloudBackup` | 检查更新的 GitHub 仓库 |
+| `PB_UPDATE_API_BASE` | `https://api.github.com` | GitHub API 地址（可指向镜像/代理） |
+| `PB_APPCENTER_CLI` | `/usr/trim/bin/appcenter-cli` | fnOS 应用中心命令行路径 |
+| `PB_UPDATE_CHECK_SECS` | `21600`（6 小时） | 自动检查间隔（秒） |
+| `PB_UPDATE_FIRST_DELAY` | `25` | 启动后首次检查延时（秒） |
+| `PB_UPDATE_TICK_SECS` | `5` | 更新循环轮询间隔（秒） |
+| `PB_UPDATE_RESTART_WAIT` | `30` | 安装命令返回后等待服务重启的时间（秒） |
+
+## 开发与测试
+
+纯 Python 3 标准库实现，无第三方运行时依赖。
+
+```bash
+python3 tests/test_backend.py    # 后端端到端（mock rclone）
+python3 tests/test_misc.py       # 定时/暂停/优雅退出
+python3 tests/test_mappings.py   # 多目录映射
+python3 tests/test_update.py     # 自动更新（mock GitHub + 假 appcenter-cli）
+python3 tests/visual_maps.py     # UI 端到端（Playwright）
+```
+
+## 目录结构
+
+```
+src/backend/pb_server.py    后端服务（rclone 调度、扫描、sqlite、HTTP API、自动更新）
+src/backend/panel.html      控制面板单页
+src/ui/gw_proxy.py          面板反向代理
+src/cmd/                    应用生命周期脚本（main/install/upgrade/...）
+src/config/                 权限与资源配置
+tools/build_fpk.py          fpk 打包脚本
+tests/                      自动化测试
+```

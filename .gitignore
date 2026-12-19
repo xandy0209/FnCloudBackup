@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*.pyo
+.DS_Store
+tests/shot-*.png
+dist/*.fpk
+dist/*.fpk.sha256

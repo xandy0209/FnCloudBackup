@@ -1,0 +1,1728 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fn资料云备份</title>
+<style>
+  :root{
+    --bg:#f3f5f9; --card:#ffffff; --line:#e7ebf2; --line2:#eef1f6;
+    --text:#172033; --muted:#6f7c90; --faint:#9aa5b6;
+    --accent:#2f6bff; --accent2:#6b5cff; --ok:#0fa968; --warn:#e08a00; --danger:#e5484d;
+    --radius:16px;
+    --shadow:0 1px 2px rgba(16,24,40,.04), 0 10px 28px -18px rgba(16,24,40,.22);
+    --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:
+      radial-gradient(1100px 420px at 12% -140px, rgba(47,107,255,.09), transparent 62%),
+      radial-gradient(900px 380px at 105% -120px, rgba(107,92,255,.08), transparent 60%),
+      var(--bg);
+    color:var(--text);
+    font:14px/1.55 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    min-height:100vh;
+    -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1160px;margin:0 auto;padding:20px 22px 28px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:18px 20px}
+  h1,h2{margin:0;font-weight:650;letter-spacing:.2px}
+  h1{font-size:19px}
+  h2{font-size:14.5px;color:#243049}
+
+  /* ---------- 顶部 ---------- */
+  .top{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:16px 20px}
+  .brand{display:flex;align-items:center;gap:13px;min-width:0}
+  .logo{
+    width:44px;height:44px;border-radius:13px;flex:0 0 auto;display:grid;place-items:center;
+    background:linear-gradient(140deg,#2f6bff 0%,#5b7bff 48%,#7c5cff 100%);
+    box-shadow:0 8px 18px -8px rgba(47,107,255,.65), inset 0 1px 0 rgba(255,255,255,.35);
+  }
+  .logo svg{display:block}
+  .sub{margin:2px 0 0;color:var(--muted);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+  .pill{
+    display:inline-flex;align-items:center;gap:7px;height:30px;padding:0 12px;border-radius:999px;
+    font-size:12.5px;font-weight:600;white-space:nowrap;border:1px solid transparent;
+  }
+  .pill .dot{width:7px;height:7px;border-radius:50%;background:currentColor}
+  .pill.idle{background:#f0f2f6;color:#5c687a;border-color:#e4e8ef}
+  .pill.running{background:rgba(47,107,255,.09);color:#2157e6;border-color:rgba(47,107,255,.22)}
+  .pill.running .dot{animation:pulse 1.5s ease-in-out infinite}
+  .pill.paused{background:rgba(224,138,0,.10);color:#b06c00;border-color:rgba(224,138,0,.25)}
+  @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(47,107,255,.45)}50%{box-shadow:0 0 0 5px rgba(47,107,255,0)}}
+  .btn{
+    height:34px;padding:0 15px;border-radius:10px;border:1px solid var(--line);
+    background:#fff;color:#2a3548;font:inherit;font-weight:600;font-size:13px;cursor:pointer;
+    display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+    transition:background .15s,border-color .15s,box-shadow .15s,transform .06s;
+  }
+  .btn:hover{background:#f7f9fc;border-color:#d8dee9}
+  .btn:active{transform:translateY(1px)}
+  .btn:disabled{opacity:.5;cursor:not-allowed;transform:none}
+  .btn.primary{
+    border-color:transparent;color:#fff;
+    background:linear-gradient(135deg,#2f6bff 0%,#5d63ff 100%);
+    box-shadow:0 8px 16px -10px rgba(47,107,255,.8);
+  }
+  .btn.primary:hover{filter:brightness(1.05);background:linear-gradient(135deg,#2f6bff 0%,#5d63ff 100%)}
+  .btn.warn{color:#a46200;border-color:rgba(224,138,0,.35);background:rgba(224,138,0,.07)}
+  .btn.warn:hover{background:rgba(224,138,0,.12)}
+  .btn.sm{height:31px;padding:0 14px;font-size:12.5px}
+  .btn[hidden]{display:none!important}
+
+  /* ---------- 横幅 ---------- */
+  .banner{
+    margin-top:14px;padding:11px 15px;border-radius:12px;font-size:13px;
+    display:flex;align-items:flex-start;gap:9px;line-height:1.5;
+  }
+  .banner.info{background:rgba(47,107,255,.07);color:#23469f;border:1px solid rgba(47,107,255,.18)}
+  .banner.warn{background:rgba(224,138,0,.08);color:#8f5a00;border:1px solid rgba(224,138,0,.25)}
+  .banner.danger{background:rgba(229,72,77,.08);color:#a52a2e;border:1px solid rgba(229,72,77,.22)}
+  .banner b{font-weight:650}
+  .banner[hidden]{display:none!important}
+
+  /* ---------- 概览 ---------- */
+  .overview{margin-top:14px}
+  .ov-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .ov-sub{color:var(--muted);font-size:12.5px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:14px}
+  .stat{padding:12px 14px;border:1px solid var(--line2);border-radius:12px;background:linear-gradient(180deg,#fbfcfe 0%,#f7f9fc 100%);min-width:0}
+  .stat .k{font-size:12px;color:var(--muted);letter-spacing:.2px}
+  .stat .v{font-size:22px;font-weight:680;margin-top:3px;letter-spacing:-.2px;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .stat .v.accent{color:#2157e6}
+  .stat .note{font-size:11.5px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .bar{height:9px;border-radius:99px;background:#e9edf4;margin-top:16px;overflow:hidden;position:relative}
+  .bar-fill{
+    height:100%;width:0%;border-radius:99px;position:relative;
+    background:linear-gradient(90deg,#2f6bff 0%,#6b5cff 100%);
+    transition:width .6s cubic-bezier(.22,.61,.36,1);
+  }
+  .bar-fill.running::after{
+    content:"";position:absolute;inset:0;border-radius:99px;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.5),transparent);
+    background-size:180px 100%;background-repeat:no-repeat;
+    animation:shine 1.6s linear infinite;
+  }
+  @keyframes shine{0%{background-position:-180px 0}100%{background-position:calc(100% + 180px) 0}}
+  .foot{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:11px;color:var(--muted);font-size:12px}
+  .foot span{white-space:nowrap}
+  .foot .dotsep{margin:0 6px;color:#c3cad6}
+
+  /* ---------- 网格 ---------- */
+  .grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr);gap:14px;margin-top:14px;align-items:stretch}
+  .col-main,.col-side{display:flex;flex-direction:column;gap:14px;min-width:0}
+  .col-side .card:last-child{flex:1 1 auto;display:flex;flex-direction:column}
+  .col-side .card:last-child .logbox{flex:1 1 auto;max-height:none}
+  .card-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+  .badge{min-width:22px;height:21px;padding:0 7px;border-radius:99px;background:#eef2f8;color:#55637a;font-size:11.5px;font-weight:650;display:inline-flex;align-items:center;justify-content:center}
+
+  /* ---------- 图表 ---------- */
+  .tabs{display:inline-flex;padding:2px;background:#f0f3f8;border-radius:9px;border:1px solid var(--line2)}
+  .tabs button{
+    border:0;background:transparent;color:#61708a;font:inherit;font-size:12px;font-weight:600;
+    height:25px;padding:0 11px;border-radius:7px;cursor:pointer;white-space:nowrap;
+  }
+  .tabs button.on{background:#fff;color:#1d4ed8;box-shadow:0 1px 2px rgba(16,24,40,.10)}
+  .chart-box{position:relative;height:230px}
+  #chart{width:100%;height:100%;display:block}
+  .empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:var(--faint);font-size:12.5px;pointer-events:none}
+  .empty[hidden]{display:none}
+  .tip{
+    position:absolute;pointer-events:none;background:rgba(23,32,51,.92);color:#fff;
+    padding:6px 9px;border-radius:8px;font-size:11.5px;line-height:1.5;white-space:nowrap;
+    transform:translate(-50%,-115%);opacity:0;transition:opacity .12s;z-index:3;
+  }
+  .tip.on{opacity:1}
+
+  /* ---------- 正在传输 ---------- */
+  .active-list{display:flex;flex-direction:column;gap:11px;position:relative;min-height:58px}
+  .active-list .empty{position:static;height:58px}
+  .af{min-width:0}
+  .af-top{display:flex;justify-content:space-between;gap:10px;font-size:12.5px}
+  .af-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#243049;font-weight:550;direction:rtl;text-align:left}
+  .af-pct{flex:0 0 auto;color:#2157e6;font-weight:650;font-variant-numeric:tabular-nums}
+  .af-sub{display:flex;justify-content:space-between;gap:10px;margin-top:4px;font-size:11.5px;color:var(--muted)}
+  .af-sub .sp{font-variant-numeric:tabular-nums}
+  .af-bar{height:5px;border-radius:99px;background:#edf0f5;margin-top:6px;overflow:hidden}
+  .af-bar i{display:block;height:100%;border-radius:99px;background:linear-gradient(90deg,#3c9bff,#2f6bff);transition:width .8s linear}
+
+  /* ---------- 设置 ---------- */
+  .setting-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--line2)}
+  .setting-row:first-of-type{border-top:0;padding-top:0}
+  .setting-row.col{flex-direction:column;align-items:stretch;gap:6px}
+  .sk{font-size:13px;font-weight:600;color:#243049;white-space:nowrap}
+  .sd{font-size:11.5px;color:var(--muted);margin-top:1px}
+  .input{
+    height:32px;border:1px solid var(--line);border-radius:9px;padding:0 10px;font:inherit;font-size:12.5px;
+    color:var(--text);background:#fff;outline:none;min-width:0;
+  }
+  .input:focus{border-color:rgba(47,107,255,.55);box-shadow:0 0 0 3px rgba(47,107,255,.12)}
+  .input[type=time]{width:126px}
+  select.input{padding-right:4px}
+  .switch{position:relative;width:40px;height:23px;flex:0 0 auto;display:inline-block;cursor:pointer}
+  .switch input{opacity:0;width:0;height:0;position:absolute}
+  .slider{position:absolute;inset:0;background:#d6dce7;border-radius:99px;transition:background .18s}
+  .slider::before{content:"";position:absolute;width:17px;height:17px;left:3px;top:3px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(16,24,40,.25);transition:transform .18s}
+  .switch input:checked + .slider{background:linear-gradient(135deg,#2f6bff,#5d63ff)}
+  .switch input:checked + .slider::before{transform:translateX(17px)}
+  .setting-actions{display:flex;align-items:center;gap:10px;padding-top:12px;border-top:1px solid var(--line2);margin-top:2px}
+  .save-msg{font-size:12px;color:var(--ok);opacity:0;transition:opacity .25s}
+  .save-msg.on{opacity:1}
+  .save-msg.err{color:var(--danger)}
+  .linkbtn{border:0;background:none;color:#2157e6;font:inherit;font-size:12.5px;font-weight:600;cursor:pointer;padding:2px 4px;border-radius:6px}
+  .linkbtn:hover{background:rgba(47,107,255,.08)}
+  .linkbtn.tiny{font-size:11.5px;font-weight:500;color:var(--muted)}
+  .linkbtn.tiny:hover{color:#2157e6}
+  .linkbtn[hidden]{display:none!important}
+
+  /* ---------- 记录 ---------- */
+  .runs{display:flex;flex-direction:column}
+  .run{display:grid;grid-template-columns:1.35fr .75fr .8fr 1fr .85fr;gap:10px;align-items:center;padding:9px 2px;border-top:1px solid var(--line2);font-size:12.5px}
+  .run.head{border-top:0;padding-top:0;color:var(--muted);font-size:11.5px;font-weight:600;letter-spacing:.2px}
+  .run > div{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .run .num{font-variant-numeric:tabular-nums}
+  .rs{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:99px;font-size:11px;font-weight:650}
+  .rs.done{background:rgba(15,169,104,.10);color:#0b7d4d}
+  .rs.failed{background:rgba(229,72,77,.10);color:#c13338}
+  .rs.paused{background:rgba(224,138,0,.12);color:#a46200}
+  .rs.stopped,.rs.interrupted{background:#eef1f6;color:#5c687a}
+  .rs.running{background:rgba(47,107,255,.10);color:#2157e6}
+  .runs .empty{position:static;height:48px}
+
+  /* ---------- 备份配置弹窗 ---------- */
+  .modal.cfg-modal{width:min(860px,100%);max-height:min(780px,calc(100vh - 40px))}
+  .cfg-body{flex:1 1 auto;overflow:auto;padding:2px 20px 18px}
+  .cfg-sec{padding:16px 0 2px}
+  .cfg-sec + .cfg-sec{margin-top:14px;border-top:1px solid var(--line2)}
+  .modal-foot.end{justify-content:flex-end}
+  #pickerMask{z-index:60}
+
+  /* ---------- 软件更新 ---------- */
+  .upd-line{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .upd-main{flex:1 1 260px;min-width:0}
+  .upd-title{font-size:13px;font-weight:650;color:#243049}
+  .upd-title.ok{color:#0b7d4d}
+  .upd-title.new{color:#2157e6}
+  .upd-title.err{color:#c13338}
+  .upd-sub{font-size:11.5px;color:var(--muted);margin-top:3px;word-break:break-word}
+  .upd-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;flex:0 0 auto}
+  .upd-actions .linkbtn{text-decoration:none}
+  .upd-progress{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+  .upd-progress[hidden]{display:none!important}
+  .upd-progress-bar{flex:1 1 auto;height:6px;border-radius:99px;background:#e9edf4;overflow:hidden;min-width:90px}
+  .upd-progress-bar i{display:block;height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,#2f6bff,#6b5cff);transition:width .4s linear}
+  .upd-notes{margin-top:8px;padding:9px 11px;border-radius:9px;background:#f7f9fc;border:1px solid var(--line2);font-size:11.5px;line-height:1.6;color:#3c4a60;max-height:120px;overflow:auto;white-space:pre-wrap;word-break:break-word}
+  .upd-notes[hidden]{display:none!important}
+  .upd-result{font-size:11.5px;color:var(--muted);margin-top:7px;word-break:break-word;white-space:pre-line;line-height:1.55}
+  .upd-result:empty{display:none}
+  .upd-result.err{color:#c13338}
+  .upd-result.ok{color:#0b7d4d}
+
+  /* ---------- 备份目录映射 ---------- */
+  .maps-head-left{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;min-width:0}
+  .maps-head-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .map-list{display:flex;flex-direction:column}
+  .map-empty{padding:6px 0 2px;color:var(--faint);font-size:12.5px}
+  .map-row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:7px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line2)}
+  .map-row:first-child{border-top:0;padding-top:2px}
+  .map-row.off .map-fields{opacity:.55}
+  .map-fields{display:flex;align-items:center;gap:8px;min-width:0}
+  .map-field{display:flex;align-items:center;gap:6px;flex:1 1 0;min-width:0}
+  .map-tag{flex:0 0 auto;font-size:11.5px;font-weight:650;color:var(--muted);background:#f0f3f8;border:1px solid var(--line2);border-radius:6px;padding:2px 6px;line-height:1.25;white-space:nowrap}
+  .map-input{flex:1 1 auto;width:100%;font-family:var(--mono);font-size:12px;height:31px}
+  .map-pick{flex:0 0 auto;padding:0 10px}
+  .map-arrow{flex:0 0 auto;color:var(--faint);font-weight:600;font-size:13px}
+  .map-del{width:28px;height:28px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--faint);font-size:17px;line-height:1;cursor:pointer;display:grid;place-items:center}
+  .map-del:hover{color:#c13338;background:rgba(229,72,77,.08);border-color:rgba(229,72,77,.18)}
+  .map-meta{grid-column:2 / 4;display:flex;align-items:center;min-width:0;margin-top:-2px}
+  .map-status{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11.5px;color:var(--muted)}
+  .map-status.fail{color:#c13338}
+  .ms-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#c3cad6;margin-right:5px;vertical-align:1px}
+  .ms-dot.running{background:#2f6bff;animation:pulse 1.5s ease-in-out infinite}
+  .ms-dot.done{background:var(--ok)}
+  .ms-dot.failed{background:var(--danger)}
+  .ms-dot.paused{background:var(--warn)}
+
+  /* ---------- 目录选择弹窗 ---------- */
+  .modal-mask{position:fixed;inset:0;z-index:50;background:rgba(15,23,42,.42);display:flex;align-items:center;justify-content:center;padding:20px}
+  .modal-mask[hidden]{display:none!important}
+  .modal{width:min(560px,100%);max-height:min(620px,calc(100vh - 40px));background:#fff;border-radius:16px;box-shadow:0 24px 60px -20px rgba(15,23,42,.45);display:flex;flex-direction:column;overflow:hidden;border:1px solid rgba(226,232,240,.9)}
+  .modal-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line2)}
+  .modal-head h3{margin:0;font-size:14.5px;font-weight:650;color:#243049}
+  .modal-x{border:0;background:transparent;color:var(--faint);font-size:20px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:7px}
+  .modal-x:hover{background:#f2f5fa;color:#334155}
+  .modal-nav{display:flex;align-items:center;gap:8px;padding:10px 18px;border-bottom:1px solid var(--line2);background:#fafbfd}
+  .modal-path{flex:1 1 auto;min-width:0;font:12px/1.4 var(--mono);color:#334155;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px 9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .modal-roots{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:9px 18px 0}
+  .modal-roots[hidden]{display:none!important}
+  .chip{height:24px;padding:0 9px;border-radius:99px;border:1px solid var(--line);background:#f7f9fc;color:#4b5a70;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+  .chip:hover{background:#eef3fb;border-color:#cfdcf3;color:#2157e6}
+  .modal-body{flex:1 1 auto;overflow:auto;padding:10px 12px 12px;min-height:190px}
+  .dir-item{display:flex;align-items:center;gap:9px;width:100%;border:0;background:transparent;text-align:left;padding:8px 10px;border-radius:9px;font:inherit;font-size:13px;color:#243049;cursor:pointer}
+  .dir-item:hover{background:#f2f6fd}
+  .dir-item svg{flex:0 0 auto}
+  .dir-item .dn{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .dir-item .chev{color:var(--faint);font-size:13px;flex:0 0 auto}
+  .modal-state{padding:28px 10px;text-align:center;color:var(--muted);font-size:12.5px;line-height:1.6}
+  .modal-state.err{color:#c13338}
+  .modal-state .btn{margin-top:10px}
+  .modal-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 18px;border-top:1px solid var(--line2);background:#fafbfd}
+  .modal-cur{min-width:0;flex:1 1 auto;font:11.5px/1.4 var(--mono);color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .modal-foot .btns{display:flex;gap:8px;flex:0 0 auto}
+
+  /* ---------- 日志 ---------- */
+  .logbox{
+    margin:2px 0 0;max-height:280px;overflow:auto;background:#0f172a;color:#cbd5e1;
+    border-radius:11px;padding:12px 13px;font:11.5px/1.6 var(--mono);white-space:pre-wrap;word-break:break-all;
+  }
+  .logbox[hidden]{display:none}
+  .footer{margin-top:16px;text-align:center;color:var(--faint);font-size:11.5px}
+
+  @media (max-width:1024px){
+    .grid{grid-template-columns:1fr}
+  }
+  @media (max-width:860px){
+    .map-fields{flex-direction:column;align-items:stretch;gap:6px}
+    .map-arrow{display:none}
+  }
+  @media (max-width:760px){
+    .wrap{padding:14px 12px 22px}
+    .stats{grid-template-columns:repeat(2,1fr)}
+    .run{grid-template-columns:1.3fr .8fr .9fr}
+    .run .col-hide{display:none}
+    .card-head{flex-wrap:wrap}
+    .maps-head-actions{width:100%;justify-content:flex-end}
+  }
+  @media (prefers-reduced-motion:reduce){
+    *{animation:none!important;transition:none!important}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="card top">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+          <path d="M7.2 18.2h9.9a4 4 0 0 0 .75-7.93A6 6 0 0 0 6.3 9.2a4.5 4.5 0 0 0 .9 9Z" stroke="#fff" stroke-width="1.7" stroke-linejoin="round"/>
+          <path d="M12 15.2V9.4m0 0-2.2 2.2M12 9.4l2.2 2.2" stroke="#fff" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div style="min-width:0">
+        <h1>Fn资料云备份</h1>
+        <p class="sub" id="subTitle">本地目录 → 云端目录 · OpenList WebDAV</p>
+      </div>
+    </div>
+    <div class="actions">
+      <span id="statePill" class="pill idle"><span class="dot"></span><span id="stateText">连接中…</span></span>
+      <button id="btnStart" class="btn primary" hidden>立即备份</button>
+      <button id="btnPause" class="btn warn" hidden>暂停</button>
+      <button id="btnStop" class="btn" hidden>停止</button>
+      <button id="btnConfig" class="btn" type="button" title="备份目录映射、定时设置与软件更新">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.1"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        配置
+      </button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <section class="card overview">
+    <div class="ov-head">
+      <h2>传输概览</h2>
+      <span class="ov-sub" id="ovSub">—</span>
+    </div>
+    <div class="stats">
+      <div class="stat">
+        <div class="k">本次进度</div>
+        <div class="v" id="vPct">—</div>
+        <div class="note" id="vPctNote">—</div>
+      </div>
+      <div class="stat">
+        <div class="k">剩余文件</div>
+        <div class="v" id="vRemFiles">—</div>
+        <div class="note" id="vRemFilesNote">—</div>
+      </div>
+      <div class="stat">
+        <div class="k">剩余大小</div>
+        <div class="v" id="vRemBytes">—</div>
+        <div class="note" id="vRemBytesNote">—</div>
+      </div>
+      <div class="stat">
+        <div class="k">实时速率</div>
+        <div class="v accent" id="vSpeed">—</div>
+        <div class="note" id="vEta">—</div>
+      </div>
+    </div>
+    <div class="bar"><div id="barFill" class="bar-fill"></div></div>
+    <div class="foot">
+      <span id="footSource">源目录 —</span>
+      <span id="footRight">—</span>
+    </div>
+  </section>
+
+
+  <div class="grid">
+    <div class="col-main">
+      <section class="card">
+        <div class="card-head">
+          <h2>上传速度趋势</h2>
+          <div class="tabs" id="rangeTabs">
+            <button data-min="30" class="on">30 分钟</button>
+            <button data-min="360">6 小时</button>
+            <button data-min="1440">24 小时</button>
+          </div>
+        </div>
+        <div class="chart-box">
+          <canvas id="chart"></canvas>
+          <div id="chartEmpty" class="empty">暂无速率数据</div>
+          <div id="chartTip" class="tip"></div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><h2>最近备份记录</h2></div>
+        <div class="runs" id="runs"><div class="empty">暂无记录</div></div>
+      </section>
+    </div>
+
+    <div class="col-side">
+      <section class="card">
+        <div class="card-head"><h2>正在传输</h2><span id="activeCount" class="badge">0</span></div>
+        <div id="activeList" class="active-list"><div class="empty">当前没有传输中的文件</div></div>
+      </section>
+
+
+      <section class="card">
+        <div class="card-head">
+          <h2>运行日志</h2>
+          <button id="btnLog" class="linkbtn">展开</button>
+        </div>
+        <pre id="logBox" class="logbox" hidden></pre>
+      </section>
+    </div>
+  </div>
+
+  <div class="footer" id="footer">rclone copy --size-only（只增不删）</div>
+</div>
+
+
+<div id="cfgMask" class="modal-mask" hidden>
+  <div class="modal cfg-modal" role="dialog" aria-modal="true" aria-labelledby="cfgTitle">
+    <div class="modal-head">
+      <h3 id="cfgTitle">备份配置</h3>
+      <button id="cfgClose" class="modal-x" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="cfg-body" id="cfgBody">
+      <section class="cfg-sec" id="cfgMaps">
+      <div class="card-head">
+        <div class="maps-head-left">
+          <h2>备份目录映射</h2>
+          <span class="sd" id="mapsHint">本地目录 → 云端目录，可添加多条；备份时按顺序逐条执行</span>
+        </div>
+        <div class="maps-head-actions">
+          <span id="mapSaveMsg" class="save-msg"></span>
+          <button id="btnSaveMaps" class="btn primary sm" disabled>保存映射</button>
+          <button id="btnAddMap" class="btn sm">＋ 添加映射</button>
+        </div>
+      </div>
+      <div id="mapList" class="map-list"></div>
+      </section>
+      <section class="cfg-sec" id="cfgSchedule">
+            <div class="card-head"><h2>定时与设置</h2></div>
+      <div class="setting-row">
+        <div>
+          <div class="sk">每日定时备份</div>
+          <div class="sd" id="nextRunText">—</div>
+        </div>
+        <label class="switch"><input type="checkbox" id="setEnabled"><span class="slider"></span></label>
+      </div>
+      <div class="setting-row">
+        <div class="sk">备份时间（北京时间）</div>
+        <input type="time" id="setTime" class="input">
+      </div>
+      <div class="setting-row">
+        <div>
+          <div class="sk">并发传输数</div>
+          <div class="sd">rclone --transfers</div>
+        </div>
+        <select id="setTransfers" class="input">
+          <option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option>
+          <option>7</option><option>8</option><option>9</option><option>10</option><option>12</option><option>16</option>
+        </select>
+      </div>
+      <div class="setting-row col">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <div class="sk">失败通知 Webhook（企微机器人）</div>
+          <button id="btnClearHook" class="linkbtn tiny" hidden>清除</button>
+        </div>
+        <input type="password" id="setWebhook" class="input" placeholder="未设置（留空不修改）" autocomplete="off">
+        <div class="sd" id="webhookHint">任务失败时发送提醒；留空表示不修改已保存的值</div>
+      </div>
+      <div class="setting-actions">
+        <button id="btnSave" class="btn primary sm">保存设置</button>
+        <span id="saveMsg" class="save-msg"></span>
+      </div>
+      </section>
+      <section class="cfg-sec" id="cfgUpdate">
+        <div class="card-head">
+          <h2>软件更新</h2>
+          <span class="sd" id="updVersion">当前版本 v—</span>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="sk">自动更新</div>
+            <div class="sd">定时检查 GitHub Release，发现新版本后自动下载校验并在空闲时安装（不会打断正在进行的备份）</div>
+          </div>
+          <label class="switch"><input type="checkbox" id="setAutoUpdate"><span class="slider"></span></label>
+        </div>
+        <div class="upd-line">
+          <div class="upd-main">
+            <div class="upd-title" id="updTitle">尚未检查更新</div>
+            <div class="upd-sub" id="updSub"></div>
+            <div class="upd-progress" id="updProgressWrap" hidden>
+              <div class="upd-progress-bar"><i id="updProgressBar"></i></div>
+              <span id="updProgressText"></span>
+            </div>
+            <div class="upd-notes" id="updNotes" hidden></div>
+            <div class="upd-result" id="updResult"></div>
+          </div>
+          <div class="upd-actions">
+            <button id="btnCheckUpdate" class="btn sm" type="button">检查更新</button>
+            <button id="btnInstallUpdate" class="btn primary sm" type="button" hidden>立即更新</button>
+            <a id="linkRelease" class="linkbtn tiny" target="_blank" rel="noopener" hidden>查看发布页</a>
+          </div>
+        </div>
+      </section>
+    </div>
+    <div class="modal-foot end">
+      <div class="btns">
+        <button id="cfgDone" class="btn sm" type="button">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="pickerMask" class="modal-mask" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pickerTitle">
+    <div class="modal-head">
+      <h3 id="pickerTitle">选择目录</h3>
+      <button id="pickerClose" class="modal-x" type="button" aria-label="关闭">×</button>
+    </div>
+    <div class="modal-nav">
+      <button id="pickerUp" class="btn sm" type="button">上一级</button>
+      <div id="pickerPath" class="modal-path"></div>
+      <button id="pickerReload" class="btn sm" type="button">刷新</button>
+    </div>
+    <div id="pickerRoots" class="modal-roots" hidden></div>
+    <div id="pickerBody" class="modal-body"></div>
+    <div class="modal-foot">
+      <div id="pickerCur" class="modal-cur"></div>
+      <div class="btns">
+        <button id="pickerCancel" class="btn sm" type="button">取消</button>
+        <button id="pickerPick" class="btn primary sm" type="button">选择当前目录</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var BASE = location.pathname.slice(-1) === "/" ? location.pathname : (location.pathname + "/");
+  var $ = function(id){ return document.getElementById(id); };
+
+  var state = {
+    data: null,
+    range: 30,
+    trend: [],
+    settingsFilled: false,
+    settingsDirty: false,
+    webhookTouched: false,
+    logOpen: false,
+    logTimer: null,
+    pollTimer: null,
+    trendTimer: null,
+    busy: false,
+    hoverIdx: -1,
+    base: document.documentElement.getAttribute("data-base") || BASE,
+    draft: [],
+    mappingDirty: false,
+    mappingSig: "",
+    mapDomSig: "",
+    mapSaving: false,
+    mappingMsgTimer: null,
+    picker: null
+  };
+  BASE = state.base;
+
+  // ---------------- 工具函数 ----------------
+  function fmtInt(n){
+    n = Number(n || 0);
+    try { return n.toLocaleString("zh-CN"); } catch(e){ return String(n); }
+  }
+  function fmtBytes(n, forceDec){
+    n = Number(n || 0);
+    if (!isFinite(n) || n < 0) n = 0;
+    var units = ["B", "KiB", "MiB", "GiB", "TiB"];
+    var i = 0;
+    while (n >= 1024 && i < units.length - 1){ n /= 1024; i++; }
+    var dec = (i === 0) ? 0 : (forceDec !== undefined ? forceDec : (n >= 100 ? 1 : 2));
+    return n.toFixed(dec) + " " + units[i];
+  }
+  function fmtSpeed(n){
+    n = Number(n || 0);
+    if (!isFinite(n) || n <= 0) return "0 B/s";
+    if (n >= 1024 * 1024 * 1024) return (n / 1073741824).toFixed(2) + " GiB/s";
+    if (n >= 1024 * 1024) return (n / 1048576).toFixed(1) + " MiB/s";
+    if (n >= 1024) return (n / 1024).toFixed(0) + " KiB/s";
+    return Math.round(n) + " B/s";
+  }
+  function fmtDur(sec){
+    sec = Number(sec);
+    if (!isFinite(sec) || sec < 0) return "—";
+    sec = Math.floor(sec);
+    if (sec < 60) return sec + " 秒";
+    var m = Math.floor(sec / 60), s = sec % 60;
+    if (m < 60) return m + " 分 " + s + " 秒";
+    var h = Math.floor(m / 60), mm = m % 60;
+    if (h < 24) return h + " 小时 " + mm + " 分";
+    var d = Math.floor(h / 24), hh = h % 24;
+    return d + " 天 " + hh + " 小时";
+  }
+  function pad(n){ return n < 10 ? "0" + n : "" + n; }
+  function fmtClock(sec){
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    var h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60;
+    return pad(h) + ":" + pad(m) + ":" + pad(s);
+  }
+  function fmtHM(ts){
+    if (!ts) return "—";
+    var d = new Date(ts * 1000);
+    return pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+  function fmtDateTime(ts){
+    if (!ts) return "—";
+    var d = new Date(ts * 1000);
+    return pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+  function esc(s){
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function(c){
+      return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"}[c];
+    });
+  }
+  function basename(p){
+    p = String(p || "");
+    var i = p.lastIndexOf("/");
+    return i >= 0 ? p.slice(i + 1) : p;
+  }
+  function isRunNow(j){
+    return !!(j && state.data && state.data.state === "running");
+  }
+  function mapsSig(list){
+    return (list || []).map(function(m){
+      return [m.id || "", m.local || "", m.remote || "", m.enabled ? 1 : 0].join("\u0001");
+    }).join("\u0002");
+  }
+  function cloneMaps(list){
+    return (list || []).map(function(m){
+      return { id: m.id || "", local: m.local || "", remote: m.remote || "", enabled: m.enabled !== false };
+    });
+  }
+  function api(path, body){
+    var opt = { method: body === undefined ? "GET" : "POST", headers: {} };
+    if (body !== undefined){
+      opt.headers["Content-Type"] = "application/json";
+      opt.body = JSON.stringify(body);
+    }
+    return fetch(BASE + path, opt).then(function(r){
+      return r.json().catch(function(){ return { ok: false, error: "HTTP " + r.status }; });
+    });
+  }
+
+  // ---------------- 渲染 ----------------
+  var TRIGGER_TXT = { manual: "手动", schedule: "定时" };
+  var RUN_TXT = { done: "成功", failed: "失败", paused: "已暂停", stopped: "已停止", interrupted: "已中断", running: "进行中" };
+
+  function setBanner(kind, html){
+    var b = $("banner");
+    if (!html){ b.hidden = true; b.innerHTML = ""; return; }
+    b.className = "banner " + kind;
+    b.innerHTML = html;
+    b.hidden = false;
+  }
+
+  function render(s){
+    state.data = s;
+    if (!s || !s.ok) { $("stateText").textContent = "服务未连接"; return; }
+    var st = s.state;
+    var job = s.job;
+    var cfg = s.config || {};
+
+    // 状态胶囊 & 按钮
+    var pill = $("statePill");
+    pill.className = "pill " + st;
+    $("stateText").textContent = st === "running" ? "备份中" : (st === "paused" ? "已暂停" : "待机");
+    $("btnStart").hidden = (st === "running");
+    $("btnStart").textContent = (st === "paused") ? "继续备份" : "立即备份";
+    $("btnPause").hidden = (st !== "running");
+    $("btnStop").hidden = (st === "idle");
+    ["btnStart","btnPause","btnStop"].forEach(function(id){ $(id).disabled = state.busy; });
+
+    var mapsView = s.mappings || [];
+    var missingDirs = [];
+    for (var mi = 0; mi < mapsView.length; mi++){
+      if (mapsView[mi].enabled && !mapsView[mi].exists) missingDirs.push(mapsView[mi].local);
+    }
+    var runningMapTotal = 0, runningMapPos = 0, runningMapName = "";
+    if (isRunNow(job)){
+      for (var mj = 0; mj < mapsView.length; mj++){
+        var mvj = mapsView[mj];
+        if (!mvj.enabled) continue;
+        if (mvj.status === "failed" || mvj.status === "skipped") continue;
+        runningMapTotal++;
+        if (mvj.id === job.active_id){
+          runningMapPos = runningMapTotal;
+          runningMapName = basename(mvj.local);
+        }
+      }
+    }
+
+    // 横幅
+    if (missingDirs.length){
+      setBanner("danger", "<b>本地目录不存在：</b>" + esc(missingDirs.join("、")) + "，请检查磁盘/挂载或调整映射后再试。");
+    } else if (s.legacy && s.legacy.available && s.legacy.running && st !== "running"){
+      setBanner("warn", "<b>检测到旧备份容器 " + esc(s.legacy.name) + " 仍在运行。</b>点击「立即备份」后，本应用会自动停止它并取消其开机自启，由本应用接管后续备份。");
+    } else if (st === "paused"){
+      setBanner("info", "<b>备份已暂停。</b>已传完的文件进度已保留，定时任务暂停中；点击「继续备份」可断点续传，点击「停止」则取消暂停状态、等待下次定时。");
+    } else {
+      setBanner("", "");
+    }
+
+    // 概览
+    var pending = s.pending || { files: 0, bytes: 0 };
+    var local = s.local || { files: 0, bytes: 0, scan_ts: 0 };
+    var pct = 0, doneTxt = "", remFiles = 0, remBytes = 0, speed = 0, eta = null;
+    var isRun = st === "running" && job;
+    var lr = s.last_run;
+    var pausedRun = (st === "paused" && lr && lr.status === "paused" && lr.bytes_total > 0) ? lr : null;
+
+    if (isRun){
+      pct = Number(job.percent || 0);
+      doneTxt = "已传 " + fmtBytes(job.done_bytes) + " / " + fmtBytes(job.initial_bytes);
+      remFiles = job.remaining_files;
+      remBytes = job.remaining_bytes;
+      speed = job.rt_speed || 0;
+      eta = job.eta;
+      $("ovSub").textContent = "任务 #" + job.run_id + " · " + (TRIGGER_TXT[job.trigger] || job.trigger) + "触发 · 开始于 " + fmtDateTime(job.started_at);
+    } else if (pausedRun){
+      remFiles = pending.files;
+      remBytes = pending.bytes;
+      pct = Math.max(0, Math.min(100, 100 * Number(pausedRun.bytes_done || 0) / Number(pausedRun.bytes_total || 1)));
+      doneTxt = "已传 " + fmtBytes(pausedRun.bytes_done) + " / " + fmtBytes(pausedRun.bytes_total);
+      $("ovSub").textContent = "已暂停 · 进度已保留（" + fmtDateTime(pausedRun.started_at) + " 的任务）";
+    } else {
+      remFiles = pending.files;
+      remBytes = pending.bytes;
+      pct = (pending.files === 0) ? 100 : 0;
+      doneTxt = (pending.files === 0) ? "已全部同步" : ("待传 " + fmtInt(pending.files) + " 个文件");
+      $("ovSub").textContent = st === "paused" ? "已暂停 · 进度已保留" : "等待开始";
+    }
+    $("vPct").textContent = pct >= 100 ? "100%" : pct.toFixed(1) + "%";
+    $("vPctNote").textContent = doneTxt;
+    $("vRemFiles").textContent = fmtInt(remFiles);
+    $("vRemFilesNote").textContent = isRun ? ("本次共 " + fmtInt(job.initial_files) + " 个，已完成 " + fmtInt(job.done_files)) : "相对上次成功备份的增量";
+    $("vRemBytes").textContent = fmtBytes(remBytes);
+    $("vRemBytesNote").textContent = isRun ? ("本次共 " + fmtBytes(job.initial_bytes)) : "按 --size-only 比对";
+    $("vSpeed").textContent = isRun ? fmtSpeed(speed) : "—";
+    $("vEta").textContent = isRun ? (remFiles === 0 ? "即将完成" : (eta === null || eta === undefined ? "估算中…" : "预计剩余 " + fmtDur(eta))) : "开始备份后实时更新";
+
+    var fill = $("barFill");
+    fill.style.width = Math.max(0, Math.min(100, pct)) + "%";
+    fill.className = "bar-fill" + (isRun ? " running" : "");
+
+    var enabledMaps = [];
+    for (var me = 0; me < mapsView.length; me++){ if (mapsView[me].enabled) enabledMaps.push(mapsView[me]); }
+    var srcTxt;
+    if (enabledMaps.length > 1){
+      srcTxt = "已启用 " + enabledMaps.length + " 条映射 · 共 " + fmtInt(local.files) + " 个文件 · " + fmtBytes(local.bytes);
+    } else if (enabledMaps.length === 1){
+      srcTxt = "源目录 " + esc(enabledMaps[0].local) + " · " + fmtInt(local.files) + " 个文件 · " + fmtBytes(local.bytes);
+    } else {
+      srcTxt = "未启用任何备份映射";
+    }
+    if (local.scan_ts) srcTxt += "（扫描于 " + fmtHM(local.scan_ts) + "）";
+    $("footSource").innerHTML = srcTxt;
+    if (isRun){
+      var fr = "";
+      if (runningMapTotal > 1){
+        fr = "映射 " + Math.max(1, runningMapPos) + "/" + runningMapTotal + (runningMapName ? " · " + runningMapName : "") + " · ";
+      }
+      $("footRight").textContent = fr + "已用时 " + fmtClock(job.elapsed) + " · 并发 " + (cfg.transfers || 3);
+    } else if (s.last_run){
+      $("footRight").textContent = "上次备份 " + fmtDateTime(s.last_run.started_at) + "（" + (RUN_TXT[s.last_run.status] || s.last_run.status) + "）";
+    } else {
+      $("footRight").textContent = "尚未备份";
+    }
+
+    // 传输中列表
+    var list = isRun ? (job.transferring || []) : [];
+    $("activeCount").textContent = String(list.length);
+    var al = $("activeList");
+    if (!list.length){
+      al.innerHTML = '<div class="empty">' + (isRun ? "正在比对文件清单…" : "当前没有传输中的文件") + "</div>";
+    } else {
+      var html = "";
+      for (var i = 0; i < list.length; i++){
+        var f = list[i];
+        var fp = Math.max(0, Math.min(100, Number(f.percentage || 0)));
+        html += '<div class="af">' +
+          '<div class="af-top"><span class="af-name" title="' + esc(f.name) + '">' + esc(basename(f.name)) + '</span>' +
+          '<span class="af-pct">' + fp.toFixed(0) + '%</span></div>' +
+          '<div class="af-bar"><i style="width:' + fp.toFixed(1) + '%"></i></div>' +
+          '<div class="af-sub"><span>' + fmtBytes(f.bytes) + ' / ' + fmtBytes(f.size) + '</span><span class="sp">' + fmtSpeed(f.speed) + '</span></div>' +
+          '</div>';
+      }
+      al.innerHTML = html;
+    }
+
+    // 记录
+    renderRuns(s.runs || []);
+
+    // 目录映射
+    renderMaps(s);
+
+    // 软件更新
+    renderUpdate(s.update || {});
+
+    // 设置（用户没改过才回填）
+    if (!state.settingsDirty){
+      $("setEnabled").checked = !!cfg.schedule_enabled;
+      if (document.activeElement !== $("setTime")) $("setTime").value = cfg.schedule_time || "03:00";
+      $("setTransfers").value = String(cfg.transfers || 3);
+      if (cfg.transfers && $("setTransfers").value !== String(cfg.transfers)){
+        var op = document.createElement("option"); op.textContent = String(cfg.transfers); $("setTransfers").appendChild(op);
+        $("setTransfers").value = String(cfg.transfers);
+      }
+      var wk = $("setWebhook");
+      if (cfg.notify_webhook_set) wk.placeholder = "已设置：" + cfg.notify_webhook_masked + "（留空不修改）";
+      else wk.placeholder = "未设置（留空不修改）";
+      if (!state.webhookTouched) wk.value = "";
+      $("btnClearHook").hidden = !cfg.notify_webhook_set;
+    }
+    // 下次运行文本
+    var sch = s.schedule || {};
+    var nr = $("nextRunText");
+    if (!sch.enabled) nr.textContent = "已关闭 · 仅手动备份";
+    else if (st === "paused") nr.textContent = "暂停中（继续备份后恢复）";
+    else if (st === "running") nr.textContent = "本次结束后，下次 " + sch.time;
+    else {
+      var d = new Date((sch.next_run || 0) * 1000);
+      var today = new Date();
+      var sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
+      nr.textContent = "下次 " + (sameDay ? "今天 " : (sch.next_run && (sch.next_run * 1000 - Date.now() < 36 * 3600 * 1000) ? "明天 " : (pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " "))) + fmtHM(sch.next_run);
+    }
+    var footTxt;
+    if (enabledMaps.length > 1){
+      footTxt = "目标 " + enabledMaps.length + " 个云端目录";
+    } else if (enabledMaps.length === 1){
+      footTxt = "目标 " + enabledMaps[0].remote;
+    } else {
+      footTxt = "未配置启用的云端目录";
+    }
+    $("footer").textContent = footTxt + " · rclone copy --size-only（只增不删）· v" + (s.version || "");
+  }
+
+  function renderUpdate(u){
+    if (!u) return;
+    var cur = "v" + (u.current_version || "");
+    $("updVersion").textContent = "当前版本 " + cur + (u.repo ? (" · " + u.repo) : "");
+    if (!state.settingsDirty){
+      $("setAutoUpdate").checked = !!u.auto_update;
+    }
+    var title = $("updTitle"), sub = $("updSub");
+    var titleCls = "upd-title", titleTxt = "", subTxt = "";
+    var showInstall = false, installTxt = "立即更新", installDisabled = false;
+    var showProgress = false, pct = 0, progTxt = "";
+    if (u.installing){
+      titleCls += " new";
+      titleTxt = "正在安装 v" + (u.latest_version || "") + "…";
+      subTxt = "正在调用 fnOS 应用中心安装更新，完成后应用会自动重启";
+    } else if (u.downloading){
+      titleCls += " new";
+      titleTxt = "正在下载 v" + (u.latest_version || "") + "…";
+      subTxt = (u.asset_name || "") + (u.asset_size ? (" · " + fmtBytes(u.asset_size)) : "");
+      showProgress = true;
+      pct = Number(u.progress || 0);
+      progTxt = pct.toFixed(0) + "%" + (u.downloaded_total ? (" · " + fmtBytes(u.downloaded_bytes) + " / " + fmtBytes(u.downloaded_total)) : "");
+    } else if (u.checking){
+      titleTxt = "正在检查更新…";
+      subTxt = "正在访问 GitHub Release";
+    } else if (u.has_update){
+      titleCls += " new";
+      titleTxt = "发现新版本 v" + (u.latest_version || "");
+      subTxt = "当前 " + cur + (u.asset_name ? (" · 安装包 " + u.asset_name) : "") +
+        (u.asset_size ? ("（" + fmtBytes(u.asset_size) + "）") : "");
+      if (u.downloaded_ok && u.downloaded_version === u.latest_version){
+        subTxt += " · 已下载并通过 sha256 校验";
+      }
+      if (u.install_queued || (u.last_result && u.last_result.indexOf("安装命令已完成") >= 0)){
+        subTxt += " · 安装命令已执行，等待服务重启后生效";
+        installTxt = "再次更新";
+      }
+      showInstall = true;
+      if (state.data && state.data.state === "running"){
+        installDisabled = true;
+      }
+    } else if (u.last_result){
+      titleCls += (u.error ? " err" : " ok");
+      titleTxt = u.last_result;
+      subTxt = "当前 " + cur + (u.last_check ? (" · 上次检查 " + fmtDateTime(u.last_check)) : "");
+    } else {
+      titleTxt = "尚未检查更新";
+      subTxt = "点击「检查更新」从 GitHub 获取最新版本";
+    }
+    title.className = titleCls;
+    title.textContent = titleTxt;
+    sub.textContent = subTxt || "";
+    var btnCheck = $("btnCheckUpdate");
+    btnCheck.disabled = !!(u.checking || u.downloading || u.installing);
+    btnCheck.textContent = u.checking ? "检查中…" : "检查更新";
+    var btnInstall = $("btnInstallUpdate");
+    btnInstall.hidden = !showInstall;
+    btnInstall.disabled = !!installDisabled;
+    btnInstall.textContent = installTxt;
+    btnInstall.title = installDisabled ? "备份任务运行中，请先停止备份后再更新" : "下载并安装新版本";
+    var pw = $("updProgressWrap");
+    pw.hidden = !showProgress;
+    if (showProgress){
+      $("updProgressBar").style.width = Math.max(0, Math.min(100, pct)) + "%";
+      $("updProgressText").textContent = progTxt;
+    }
+    var notes = $("updNotes");
+    if (u.has_update && !u.installing && !u.downloading && u.notes){
+      notes.hidden = false;
+      notes.textContent = u.notes;
+    } else {
+      notes.hidden = true;
+      notes.textContent = "";
+    }
+    var link = $("linkRelease");
+    if (u.release_url && (u.has_update || u.release_name)){
+      link.hidden = false;
+      link.href = u.release_url;
+    } else {
+      link.hidden = true;
+      link.removeAttribute("href");
+    }
+    var res = $("updResult");
+    var lines = [];
+    if (u.error) lines.push("错误：" + u.error);
+    var li = u.last_install;
+    if (li && li.to){
+      var okLi = li.result === "success";
+      lines.push("上次安装：v" + (li.from || "?") + " → v" + (li.to || "?") + " · " +
+        (okLi ? "成功" : (li.result === "failed" ? "失败" : li.result)) +
+        (li.ts ? ("（" + fmtDateTime(li.ts) + "）") : "") +
+        (li.error && !okLi ? (" · " + li.error) : ""));
+    }
+    if (u.last_check) lines.push("上次检查：" + fmtDateTime(u.last_check) + (u.release_name ? (" · " + u.release_name) : ""));
+    res.className = "upd-result" + (u.error ? " err" : (li && li.result === "success" ? " ok" : ""));
+    res.textContent = lines.join("\n");
+  }
+
+  function renderRuns(runs){
+    var el = $("runs");
+    if (!runs || !runs.length){ el.innerHTML = '<div class="empty">暂无记录</div>'; return; }
+    var html = '<div class="run head"><div>开始时间</div><div>触发</div><div>状态</div><div class="col-hide">文件</div><div class="col-hide">大小</div></div>';
+    for (var i = 0; i < runs.length; i++){
+      var r = runs[i];
+      var dur = r.ended_at ? fmtDur(r.ended_at - r.started_at) : ("已运行 " + fmtDur((state.data.now || 0) - r.started_at));
+      var sizeTxt = (r.status === "done") ? fmtBytes(r.bytes_done) : (fmtBytes(r.bytes_done) + " / " + fmtBytes(r.bytes_total));
+      var detail = r.detail || [];
+      var tipLines = [];
+      if (r.error) tipLines.push(r.error);
+      if (r.status === "done" && r.ended_at) tipLines.push("耗时 " + dur);
+      for (var d = 0; d < detail.length; d++){
+        var dm = detail[d];
+        tipLines.push((dm.local || dm.id || "") + " → " + (dm.remote || "") + "：" +
+          (RUN_TXT[dm.status] || dm.status || "") + (dm.files_done ? (" · " + fmtInt(dm.files_done) + " 个") : "") +
+          (dm.error ? (" · " + dm.error) : ""));
+      }
+      var trigTxt = esc(TRIGGER_TXT[r.trigger] || r.trigger || "—");
+      if (detail.length > 1) trigTxt += ' <span style="color:var(--muted)">· ' + detail.length + ' 个目录</span>';
+      html += '<div class="run" title="' + esc(tipLines.join("\n")) + '">' +
+        '<div>' + fmtDateTime(r.started_at) + '</div>' +
+        '<div>' + trigTxt + '</div>' +
+        '<div><span class="rs ' + esc(r.status) + '">' + esc(RUN_TXT[r.status] || r.status) + '</span></div>' +
+        '<div class="num col-hide">' + fmtInt(r.files_done) + ' 个</div>' +
+        '<div class="num col-hide">' + sizeTxt + '</div>' +
+        '</div>';
+    }
+    el.innerHTML = html;
+  }
+
+  // ---------------- 备份目录映射 ----------------
+  var DIR_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M3.5 7.2a2 2 0 0 1 2-2h4.1l2 2.2h6.9a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.2Z" fill="#dbe6ff" stroke="#5b7cfa" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+
+  function setMapMsg(text, cls, sticky){
+    var el = $("mapSaveMsg");
+    if (state.mappingMsgTimer){ clearTimeout(state.mappingMsgTimer); state.mappingMsgTimer = null; }
+    el.className = "save-msg" + (text ? " on" : "") + (cls ? " " + cls : "");
+    el.textContent = text || "";
+    if (text){
+      state.mappingMsgTimer = setTimeout(function(){
+        el.className = "save-msg";
+        el.textContent = "";
+        state.mappingMsgTimer = null;
+      }, sticky ? 5000 : 2200);
+    }
+  }
+
+  function updateMapButtons(){
+    var running = isRunNow(state.data && state.data.job);
+    $("btnSaveMaps").disabled = running || state.mapSaving || !state.mappingDirty;
+    $("btnAddMap").disabled = running || state.mapSaving;
+    $("mapsHint").textContent = running
+      ? "备份任务运行中：请先暂停或停止后再修改目录映射"
+      : "本地目录 → 云端目录，可添加多条；备份时按顺序逐条执行";
+  }
+
+  function buildMapsHtml(draft, running){
+    if (!draft.length){
+      return '<div class="map-empty">尚未配置备份映射。点击右上角「＋ 添加映射」，选择本地目录与对应的云端目录，保存后即可生效。</div>';
+    }
+    var dis = running ? " disabled" : "";
+    var html = "";
+    for (var i = 0; i < draft.length; i++){
+      var m = draft[i];
+      var en = m.enabled !== false;
+      html += '<div class="map-row' + (en ? "" : " off") + '" data-i="' + i + '">' +
+        '<label class="switch" title="' + (en ? "已启用" : "已停用") + '"><input type="checkbox" data-act="toggle"' + (en ? " checked" : "") + dis + '><span class="slider"></span></label>' +
+        '<div class="map-fields">' +
+          '<div class="map-field"><span class="map-tag">本地</span>' +
+            '<input class="input map-input" type="text" data-act="local" value="' + esc(m.local || "") + '" placeholder="/vol3/1000/照片" spellcheck="false" autocomplete="off"' + dis + '>' +
+            '<button class="btn sm map-pick" type="button" data-act="pick-local"' + dis + '>选择</button></div>' +
+          '<span class="map-arrow" aria-hidden="true">→</span>' +
+          '<div class="map-field"><span class="map-tag">云端</span>' +
+            '<input class="input map-input" type="text" data-act="remote" value="' + esc(m.remote || "") + '" placeholder="openlist:/189/mynas" spellcheck="false" autocomplete="off"' + dis + '>' +
+            '<button class="btn sm map-pick" type="button" data-act="pick-remote"' + dis + '>选择</button></div>' +
+        '</div>' +
+        '<button class="map-del" type="button" data-act="del" title="删除该映射"' + dis + '>×</button>' +
+        '<div class="map-meta"><div class="map-status"></div></div>' +
+        '</div>';
+    }
+    return html;
+  }
+
+  function mapStatusInfo(d, mv, running){
+    if (!d.enabled) return { text: "已停用（不参与备份）", dot: "" };
+    if (!mv || !d.id || !mv.id) return { text: "未保存 · 点击「保存映射」后生效", dot: "" };
+    var st = mv.status || "idle";
+    if (st === "running"){
+      var t = "备份中 " + Number(mv.percent || 0).toFixed(1) + "% · 已传 " + fmtInt(mv.done_files) + "/" + fmtInt(mv.initial_files) + " 个";
+      if (mv.rt_speed > 0) t += " · " + fmtSpeed(mv.rt_speed);
+      return { text: t, dot: "running" };
+    }
+    if (st === "pending") return { text: "等待执行 · 剩余 " + fmtInt(mv.remaining_files) + " 个 / " + fmtBytes(mv.remaining_bytes), dot: "" };
+    if (st === "done"){
+      var dt = (mv.done_files > 0) ? ("已完成 · 本次传输 " + fmtInt(mv.done_files) + " 个 / " + fmtBytes(mv.done_bytes)) : "已完成 · 无新增文件";
+      return { text: dt, dot: "done" };
+    }
+    if (st === "failed") return { text: "失败：" + (mv.error || "未知错误"), dot: "failed", fail: true };
+    if (st === "paused") return { text: "已暂停 · 已传 " + fmtInt(mv.done_files) + "/" + fmtInt(mv.initial_files) + " 个", dot: "paused" };
+    if (st === "stopped") return { text: "已停止 · 已传 " + fmtInt(mv.done_files) + "/" + fmtInt(mv.initial_files) + " 个", dot: "" };
+    if (st === "skipped") return { text: "本次未执行（任务已暂停/停止）", dot: "" };
+    if (st === "disabled") return { text: "已停用（不参与备份）", dot: "" };
+    if (!mv.exists) return { text: "本地目录不存在", dot: "failed", fail: true };
+    if (!mv.remaining_files && !mv.remaining_bytes){
+      if (mv.local_files > 0) return { text: "已是最新 · 本地 " + fmtInt(mv.local_files) + " 个 / " + fmtBytes(mv.local_bytes), dot: "done" };
+      return { text: "本地目录为空或尚未扫描", dot: "" };
+    }
+    return { text: "待传 " + fmtInt(mv.remaining_files) + " 个 / " + fmtBytes(mv.remaining_bytes), dot: "" };
+  }
+
+  function renderMaps(s){
+    if (!s || !s.ok) return;
+    var cfg = s.config || {};
+    var running = isRunNow(s.job);
+    var sig = mapsSig(cfg.mappings || []);
+    if (!state.mappingDirty && state.mappingSig !== sig){
+      state.draft = cloneMaps(cfg.mappings || []);
+      state.mappingSig = sig;
+      state.mapDomSig = "";
+    }
+    var viewById = {};
+    var mvList = s.mappings || [];
+    for (var i = 0; i < mvList.length; i++) viewById[mvList[i].id] = mvList[i];
+
+    var idsSig = state.draft.map(function(m){ return m.id || ""; }).join(",");
+    var domSig = state.mappingSig + "|" + (running ? "r" : "i") + "|" + idsSig + "|" + state.draft.length;
+    var list = $("mapList");
+    if (state.mapDomSig !== domSig){
+      state.mapDomSig = domSig;
+      list.innerHTML = buildMapsHtml(state.draft, running);
+    }
+    var rows = list.querySelectorAll(".map-row");
+    for (var k = 0; k < rows.length; k++){
+      var row = rows[k];
+      var d = state.draft[k];
+      if (!d) continue;
+      row.classList.toggle("off", d.enabled === false);
+      var stEl = row.querySelector(".map-status");
+      if (stEl){
+        var info = mapStatusInfo(d, viewById[d.id], running);
+        stEl.className = "map-status" + (info.fail ? " fail" : "");
+        stEl.innerHTML = '<span class="ms-dot' + (info.dot ? " " + info.dot : "") + '"></span>' + esc(info.text);
+        stEl.title = info.text;
+      }
+    }
+    updateMapButtons();
+  }
+
+  function markMappingDirty(){
+    state.mappingDirty = true;
+    updateMapButtons();
+    setMapMsg("有未保存的修改", "", false);
+  }
+
+  $("mapList").addEventListener("input", function(ev){
+    var el = ev.target;
+    var act = el.getAttribute("data-act");
+    if (act !== "local" && act !== "remote") return;
+    var row = el.closest(".map-row");
+    if (!row) return;
+    var i = Number(row.getAttribute("data-i"));
+    if (!state.draft[i]) return;
+    state.draft[i][act] = el.value;
+    markMappingDirty();
+  });
+  $("mapList").addEventListener("change", function(ev){
+    var el = ev.target;
+    if (el.getAttribute("data-act") !== "toggle") return;
+    var row = el.closest(".map-row");
+    if (!row) return;
+    var i = Number(row.getAttribute("data-i"));
+    if (!state.draft[i]) return;
+    state.draft[i].enabled = !!el.checked;
+    row.classList.toggle("off", !el.checked);
+    markMappingDirty();
+    renderMaps(state.data);
+  });
+  $("mapList").addEventListener("click", function(ev){
+    var el = ev.target.closest("[data-act]");
+    if (!el) return;
+    var act = el.getAttribute("data-act");
+    if (act === "del"){
+      if (isRunNow(state.data && state.data.job)) return;
+      var row = el.closest(".map-row");
+      var i = row ? Number(row.getAttribute("data-i")) : -1;
+      if (i < 0 || !state.draft[i]) return;
+      state.draft.splice(i, 1);
+      state.mappingDirty = true;
+      state.mapDomSig = "";
+      renderMaps(state.data);
+      setMapMsg("有未保存的修改", "", false);
+    } else if (act === "pick-local"){
+      openPicker("local", Number(el.closest(".map-row").getAttribute("data-i")));
+    } else if (act === "pick-remote"){
+      openPicker("remote", Number(el.closest(".map-row").getAttribute("data-i")));
+    }
+  });
+
+  $("btnAddMap").addEventListener("click", function(){
+    if (isRunNow(state.data && state.data.job)) return;
+    if (state.draft.length >= 50){ setMapMsg("最多 50 条映射", "err", true); return; }
+    state.draft.push({ id: "", local: "", remote: "", enabled: true });
+    state.mappingDirty = true;
+    state.mapDomSig = "";
+    renderMaps(state.data);
+    setMapMsg("有未保存的修改", "", false);
+    var rows = $("mapList").querySelectorAll(".map-row");
+    if (rows.length){
+      var inp = rows[rows.length - 1].querySelector('input[data-act="local"]');
+      if (inp) inp.focus();
+    }
+  });
+
+  $("btnSaveMaps").addEventListener("click", function(){
+    if (state.mapSaving) return;
+    if (isRunNow(state.data && state.data.job)){
+      setMapMsg("备份任务运行中，请先暂停或停止", "err", true);
+      return;
+    }
+    var payload = state.draft.map(function(m){
+      return { id: m.id || "", local: String(m.local || "").trim(), remote: String(m.remote || "").trim(), enabled: m.enabled !== false };
+    });
+    state.mapSaving = true;
+    updateMapButtons();
+    $("btnSaveMaps").disabled = true;
+    api("api/settings", { mappings: payload }).then(function(r){
+      state.mapSaving = false;
+      if (!r || !r.ok){
+        setMapMsg((r && r.error) || "保存失败", "err", true);
+        updateMapButtons();
+        return;
+      }
+      state.mappingDirty = false;
+      state.mappingSig = "";
+      state.mapDomSig = "";
+      if (r.config && state.data) state.data.config = r.config;
+      setMapMsg("已保存", "", false);
+      refresh();
+    }).catch(function(e){
+      state.mapSaving = false;
+      setMapMsg("保存失败：" + e, "err", true);
+      updateMapButtons();
+    });
+  });
+
+  // ---------------- 配置弹窗 ----------------
+  function openConfig(){
+    $("cfgMask").hidden = false;
+    $("cfgBody").scrollTop = 0;
+    if (state.data) renderMaps(state.data);
+    updateMapButtons();
+  }
+  function closeConfig(){
+    $("cfgMask").hidden = true;
+  }
+  $("btnConfig").addEventListener("click", openConfig);
+  $("cfgClose").addEventListener("click", closeConfig);
+  $("cfgDone").addEventListener("click", closeConfig);
+  $("cfgMask").addEventListener("click", function(ev){
+    if (ev.target === $("cfgMask")) closeConfig();
+  });
+
+  // ---------------- 目录选择弹窗 ----------------
+  function openPicker(kind, idx){
+    if (isRunNow(state.data && state.data.job)) return;
+    var row = state.draft[idx];
+    if (!row) return;
+    var start = kind === "local" ? String(row.local || "").trim() : String(row.remote || "").trim();
+    state.picker = { kind: kind, idx: idx, seq: 0, cur: null, loading: false, retryPath: "" };
+    $("pickerTitle").textContent = kind === "local" ? "选择本地目录" : "选择云端目录";
+    $("pickerRoots").hidden = true;
+    $("pickerRoots").innerHTML = "";
+    $("pickerMask").hidden = false;
+    loadPicker(start);
+  }
+
+  function closePicker(){
+    state.picker = null;
+    $("pickerMask").hidden = true;
+  }
+
+  function renderPickerRoots(roots){
+    var box = $("pickerRoots");
+    if (!roots || !roots.length){ box.hidden = true; box.innerHTML = ""; return; }
+    var h = "";
+    for (var i = 0; i < roots.length; i++){
+      h += '<button class="chip" type="button" data-pick-root="' + esc(roots[i]) + '" title="' + esc(roots[i]) + '">' + esc(roots[i]) + '</button>';
+    }
+    box.innerHTML = h;
+    box.hidden = false;
+  }
+
+  function renderPickerError(msg, r){
+    var pk = state.picker;
+    if (!pk) return;
+    var shownPath = (r && r.path) || (pk.kind === "remote" ? "云端目录" : "/");
+    $("pickerPath").textContent = shownPath;
+    $("pickerCur").textContent = "";
+    $("pickerUp").disabled = true;
+    $("pickerPick").disabled = true;
+    pk.retryPath = shownPath;
+    renderPickerRoots((r && r.roots) || []);
+    $("pickerBody").innerHTML = '<div class="modal-state err">' + esc(msg) +
+      '<div class="btns" style="display:flex;justify-content:center;gap:8px;margin-top:10px">' +
+      '<button class="btn sm" type="button" data-pick="retry">重试</button>' +
+      '<button class="btn sm" type="button" data-pick="root">' + (pk.kind === "local" ? "回到根目录" : "回到云端根目录") + '</button>' +
+      '</div></div>';
+  }
+
+  function renderPicker(r){
+    var pk = state.picker;
+    if (!pk) return;
+    $("pickerPath").textContent = r.path || "/";
+    $("pickerCur").textContent = "当前目录：" + (r.path || "/");
+    $("pickerUp").disabled = !r.parent;
+    $("pickerPick").disabled = false;
+    renderPickerRoots(r.roots || []);
+    var dirs = r.dirs || [];
+    if (!dirs.length){
+      $("pickerBody").innerHTML = '<div class="modal-state">此目录下没有子目录，可直接点击下方「选择当前目录」。</div>';
+      return;
+    }
+    var html = "";
+    for (var i = 0; i < dirs.length; i++){
+      html += '<button class="dir-item" type="button" data-pick-dir="' + esc(dirs[i].path) + '">' +
+        DIR_SVG + '<span class="dn" title="' + esc(dirs[i].path) + '">' + esc(dirs[i].name) + '</span><span class="chev">›</span></button>';
+    }
+    if (r.truncated) html += '<div class="modal-state">子目录过多，仅显示前 500 个</div>';
+    $("pickerBody").innerHTML = html;
+    $("pickerBody").scrollTop = 0;
+  }
+
+  function loadPicker(path, isFallback){
+    var pk = state.picker;
+    if (!pk) return;
+    var seq = ++pk.seq;
+    pk.loading = true;
+    pk.cur = null;
+    $("pickerBody").innerHTML = '<div class="modal-state">加载中…</div>';
+    $("pickerPick").disabled = true;
+    $("pickerUp").disabled = true;
+    $("pickerCur").textContent = "";
+    $("pickerPath").textContent = path || (pk.kind === "remote" ? "云端根目录" : "/");
+    var url = pk.kind === "local"
+      ? "api/browse/local?path=" + encodeURIComponent(path || "")
+      : "api/browse/remote?path=" + encodeURIComponent(path || "");
+    api(url).then(function(r){
+      if (!state.picker || state.picker !== pk || seq !== pk.seq) return;
+      pk.loading = false;
+      if (!r || !r.ok){
+        if (!isFallback){
+          if (pk.kind === "local" && path && path !== "/"){ loadPicker("/", true); return; }
+          if (pk.kind === "remote" && path){ loadPicker("", true); return; }
+        }
+        renderPickerError((r && r.error) || "读取目录失败", r || {});
+        return;
+      }
+      pk.cur = r;
+      renderPicker(r);
+    }).catch(function(e){
+      if (!state.picker || state.picker !== pk || seq !== pk.seq) return;
+      pk.loading = false;
+      renderPickerError("请求失败：" + e, {});
+    });
+  }
+
+  $("pickerBody").addEventListener("click", function(ev){
+    var pk = state.picker;
+    if (!pk) return;
+    var b = ev.target.closest("[data-pick]");
+    if (b){
+      var act = b.getAttribute("data-pick");
+      if (act === "retry") loadPicker(pk.retryPath || "", false);
+      else if (act === "root") loadPicker(pk.kind === "local" ? "/" : "", true);
+      return;
+    }
+    var d = ev.target.closest("[data-pick-dir]");
+    if (d) loadPicker(d.getAttribute("data-pick-dir"), false);
+  });
+  $("pickerRoots").addEventListener("click", function(ev){
+    var c = ev.target.closest("[data-pick-root]");
+    if (!c || !state.picker) return;
+    loadPicker(c.getAttribute("data-pick-root"), true);
+  });
+  $("pickerUp").addEventListener("click", function(){
+    var pk = state.picker;
+    if (!pk || !pk.cur || !pk.cur.parent) return;
+    loadPicker(pk.cur.parent, false);
+  });
+  $("pickerReload").addEventListener("click", function(){
+    var pk = state.picker;
+    if (!pk) return;
+    loadPicker(pk.cur ? pk.cur.path : "", false);
+  });
+  $("pickerPick").addEventListener("click", function(){
+    var pk = state.picker;
+    if (!pk || !pk.cur || pk.loading) return;
+    var row = state.draft[pk.idx];
+    if (!row){ closePicker(); return; }
+    row[pk.kind] = pk.cur.path;
+    state.mappingDirty = true;
+    state.mapDomSig = "";
+    closePicker();
+    renderMaps(state.data);
+    setMapMsg("有未保存的修改", "", false);
+  });
+  $("pickerClose").addEventListener("click", closePicker);
+  $("pickerCancel").addEventListener("click", closePicker);
+  $("pickerMask").addEventListener("click", function(ev){
+    if (ev.target === $("pickerMask")) closePicker();
+  });
+  document.addEventListener("keydown", function(ev){
+    if (ev.key !== "Escape") return;
+    if (state.picker) closePicker();
+    else if (!$("cfgMask").hidden) closeConfig();
+  });
+
+  // ---------------- 趋势图 ----------------
+  var chart = $("chart");
+  function fetchTrend(){
+    var p = "api/trend?minutes=" + state.range;
+    if (state.data && state.data.job && state.data.state === "running" && state.range <= 30){
+      // 30 分钟视图只看本次运行，避免和旧任务混在一起
+      p += "&run_id=" + state.data.job.run_id;
+    }
+    return api(p).then(function(r){
+      if (r && r.ok){ state.trend = r.points || []; drawChart(); }
+    }).catch(function(){});
+  }
+
+  function drawChart(){
+    var box = chart.parentElement;
+    var W = box.clientWidth || 600, H = box.clientHeight || 230;
+    var dpr = window.devicePixelRatio || 1;
+    chart.width = Math.round(W * dpr);
+    chart.height = Math.round(H * dpr);
+    var ctx = chart.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+
+    var pts = state.trend || [];
+    var empty = $("chartEmpty");
+    if (!pts.length){ empty.hidden = false; return; }
+    empty.hidden = true;
+
+    var padL = 72, padR = 14, padT = 14, padB = 28;
+    var pw = W - padL - padR, ph = H - padT - padB;
+    var hasTime = typeof pts[0][0] === "number";
+    var xs = pts.map(function(p){ return hasTime ? p[0] : p[0]; });
+    var ys = pts.map(function(p){ return Number(p[1]) || 0; });
+    var minX = xs[0], maxX = xs[xs.length - 1];
+    if (maxX === minX) maxX = minX + 1;
+
+    var maxY = Math.max.apply(null, ys);
+    if (maxY <= 0) maxY = 1;
+    // 取整刻度
+    var unitName = maxY >= 1073741824 ? "GiB/s" : (maxY >= 1048576 ? "MiB/s" : "KiB/s");
+    var div = maxY >= 1073741824 ? 1073741824 : (maxY >= 1048576 ? 1048576 : 1024);
+    var maxU = maxY / div;
+    var step = Math.pow(10, Math.floor(Math.log(maxU) / Math.LN10));
+    var nice = [1, 2, 2.5, 5, 10];
+    var mul = 10;
+    for (var k = 0; k < nice.length; k++){ if (maxU / step <= nice[k] * 1.02){ mul = nice[k]; break; } }
+    var topU = step * mul;
+    while (topU < maxU) topU += step * mul;
+    var topY = topU * div;
+
+    function X(t){ return padL + (t - minX) / (maxX - minX) * pw; }
+    function Y(v){ return padT + ph - Math.min(1, v / topY) * ph; }
+
+    // 网格 & y 轴标签
+    ctx.font = '11px -apple-system,"PingFang SC",sans-serif';
+    ctx.textBaseline = "middle";
+    var gridN = 4;
+    for (var g = 0; g <= gridN; g++){
+      var gy = padT + ph - g / gridN * ph;
+      ctx.strokeStyle = g === 0 ? "#dfe5ee" : "#eef1f6";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(padL, Math.round(gy) + 0.5);
+      ctx.lineTo(padL + pw, Math.round(gy) + 0.5);
+      ctx.stroke();
+      var uv = topU * g / gridN;
+      ctx.fillStyle = "#8b97a9";
+      ctx.textAlign = "right";
+      ctx.fillText((uv >= 10 ? uv.toFixed(0) : uv.toFixed(1)) + " " + unitName, padL - 8, gy);
+    }
+
+    // x 轴时间标签
+    var ticks = 4;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = "#8b97a9";
+    for (var t = 0; t <= ticks; t++){
+      var tv = minX + (maxX - minX) * t / ticks;
+      var tx = X(tv);
+      if (tx < padL + 22) ctx.textAlign = "left";
+      else if (tx > padL + pw - 22) ctx.textAlign = "right";
+      else ctx.textAlign = "center";
+      var label;
+      if (hasTime){
+        var dd = new Date(tv * 1000);
+        if (state.range > 360){
+          label = pad(dd.getMonth() + 1) + "-" + pad(dd.getDate()) + " " + pad(dd.getHours()) + ":" + pad(dd.getMinutes());
+        } else if (state.range <= 30){
+          label = pad(dd.getHours()) + ":" + pad(dd.getMinutes()) + ":" + pad(dd.getSeconds());
+        } else {
+          label = pad(dd.getHours()) + ":" + pad(dd.getMinutes());
+        }
+      } else label = String(t);
+      ctx.fillText(label, tx, padT + ph + 9);
+    }
+
+    // 面积 + 折线
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(padL, padT - 2, pw, ph + 4);
+    ctx.clip();
+
+    function path(){
+      ctx.beginPath();
+      for (var i = 0; i < pts.length; i++){
+        var px = X(xs[i]), py = Y(ys[i]);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+    }
+    if (pts.length > 1){
+      // 渐变面积
+      var grad = ctx.createLinearGradient(0, padT, 0, padT + ph);
+      grad.addColorStop(0, "rgba(47,107,255,0.24)");
+      grad.addColorStop(0.65, "rgba(47,107,255,0.07)");
+      grad.addColorStop(1, "rgba(47,107,255,0)");
+      path();
+      var lastX = X(xs[xs.length - 1]);
+      var firstX = X(xs[0]);
+      ctx.lineTo(lastX, padT + ph);
+      ctx.lineTo(firstX, padT + ph);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      path();
+      ctx.strokeStyle = "#2f6bff";
+      ctx.lineWidth = 1.8;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.stroke();
+    }
+    // 末端圆点
+    var lx = X(xs[xs.length - 1]), ly = Y(ys[ys.length - 1]);
+    ctx.beginPath();
+    ctx.arc(lx, ly, 3.4, 0, Math.PI * 2);
+    ctx.fillStyle = "#2f6bff";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(lx, ly, 6.5, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(47,107,255,0.18)";
+    ctx.fill();
+    ctx.restore();
+
+    // 悬停点
+    if (state.hoverIdx >= 0 && state.hoverIdx < pts.length){
+      var hx = X(xs[state.hoverIdx]), hy = Y(ys[state.hoverIdx]);
+      ctx.strokeStyle = "rgba(47,107,255,.35)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(hx, padT);
+      ctx.lineTo(hx, padT + ph);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(hx, hy, 3.6, 0, Math.PI * 2);
+      ctx.fillStyle = "#fff";
+      ctx.fill();
+      ctx.strokeStyle = "#2f6bff";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    chart._geo = { padL: padL, padT: padT, ph: ph, padB: padB, pw: pw, minX: minX, maxX: maxX, topY: topY, pts: pts, xs: xs, ys: ys, W: W, H: H };
+  }
+
+  chart.addEventListener("mousemove", function(ev){
+    var geo = chart._geo;
+    if (!geo) return;
+    var rect = chart.getBoundingClientRect();
+    var mx = ev.clientX - rect.left;
+    if (mx < geo.padL - 6 || mx > geo.padL + geo.pw + 6){ hideTip(); return; }
+    var ratio = Math.max(0, Math.min(1, (mx - geo.padL) / geo.pw));
+    var targetX = geo.minX + ratio * (geo.maxX - geo.minX);
+    // 最近点
+    var best = 0, bestD = Infinity;
+    for (var i = 0; i < geo.xs.length; i++){
+      var d = Math.abs(geo.xs[i] - targetX);
+      if (d < bestD){ bestD = d; best = i; }
+    }
+    state.hoverIdx = best;
+    drawChart();
+    var tip = $("chartTip");
+    var d2 = new Date(geo.xs[best] * 1000);
+    tip.textContent = pad(d2.getHours()) + ":" + pad(d2.getMinutes()) + ":" + pad(d2.getSeconds()) + " · " + fmtSpeed(geo.ys[best]);
+    var tx = Math.max(70, Math.min(geo.W - 70, geo.padL + (geo.xs[best] - geo.minX) / (geo.maxX - geo.minX) * geo.pw));
+    var ty = Math.max(40, geo.padT + geo.ph * (1 - Math.min(1, geo.ys[best] / geo.topY)));
+    tip.style.left = tx + "px";
+    tip.style.top = ty + "px";
+    tip.classList.add("on");
+  });
+  function hideTip(){
+    if (state.hoverIdx !== -1){ state.hoverIdx = -1; drawChart(); }
+    $("chartTip").classList.remove("on");
+  }
+  chart.addEventListener("mouseleave", hideTip);
+
+  $("rangeTabs").addEventListener("click", function(ev){
+    var b = ev.target.closest("button[data-min]");
+    if (!b) return;
+    state.range = Number(b.getAttribute("data-min"));
+    var all = $("rangeTabs").querySelectorAll("button");
+    for (var i = 0; i < all.length; i++) all[i].classList.toggle("on", all[i] === b);
+    fetchTrend();
+  });
+
+  // ---------------- 日志 ----------------
+  function loadLog(){
+    if (!state.logOpen) return;
+    api("api/log?lines=120").then(function(r){
+      if (!r || !r.ok) return;
+      var box = $("logBox");
+      var nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+      box.textContent = (r.lines && r.lines.length) ? r.lines.join("\n") : "（暂无日志）";
+      if (nearBottom) box.scrollTop = box.scrollHeight;
+    }).catch(function(){});
+  }
+  $("btnLog").addEventListener("click", function(){
+    state.logOpen = !state.logOpen;
+    $("logBox").hidden = !state.logOpen;
+    $("btnLog").textContent = state.logOpen ? "收起" : "展开";
+    if (state.logOpen){ loadLog(); if (!state.logTimer) state.logTimer = setInterval(loadLog, 3000); }
+    else if (state.logTimer){ clearInterval(state.logTimer); state.logTimer = null; }
+  });
+
+  // ---------------- 操作按钮 ----------------
+  function doAction(kind, path, confirmTxt){
+    if (state.busy) return;
+    if (confirmTxt && !window.confirm(confirmTxt)) return;
+    state.busy = true;
+    var btnMap = { start: "btnStart", pause: "btnPause", stop: "btnStop" };
+    var btn = $(btnMap[kind] || "btnStart");
+    var oldTxt = btn.textContent;
+    btn.disabled = true;
+    if (kind === "pause") btn.textContent = "暂停中…";
+    if (kind === "stop") btn.textContent = "停止中…";
+    if (kind === "start") btn.textContent = "启动中…";
+    api(path, {}).then(function(r){
+      if (!r || !r.ok) alert((r && r.error) || "操作失败");
+    }).catch(function(e){
+      alert("请求失败：" + e);
+    }).then(function(){
+      state.busy = false;
+      btn.textContent = oldTxt;
+      refresh();
+    });
+  }
+  $("btnStart").addEventListener("click", function(){ doAction("start", "api/start"); });
+  $("btnPause").addEventListener("click", function(){ doAction("pause", "api/pause", "暂停备份？当前正在上传的文件会被中止，已传完的文件会保留，之后可继续备份。"); });
+  $("btnStop").addEventListener("click", function(){
+    var st = state.data && state.data.state;
+    doAction("stop", "api/stop", st === "paused" ? "停止并退出暂停状态？（已传进度保留）" : "停止本次备份？（已传完的文件保留，下次定时/手动会断点续传）");
+  });
+
+  // ---------------- 设置保存 ----------------
+  ["setEnabled", "setTime", "setTransfers", "setAutoUpdate"].forEach(function(id){
+    $(id).addEventListener("change", function(){ state.settingsDirty = true; });
+    $(id).addEventListener("input", function(){ state.settingsDirty = true; });
+  });
+  $("setWebhook").addEventListener("input", function(){ state.webhookTouched = true; state.settingsDirty = true; });
+  $("btnClearHook").addEventListener("click", function(){
+    $("setWebhook").value = "";
+    state.webhookTouched = true;
+    state.settingsDirty = true;
+    $("setWebhook").placeholder = "保存后清除（留空不修改）";
+  });
+  $("btnSave").addEventListener("click", function(){
+    var payload = {
+      schedule_enabled: $("setEnabled").checked,
+      schedule_time: $("setTime").value || "03:00",
+      transfers: Number($("setTransfers").value || 3),
+      auto_update: $("setAutoUpdate").checked
+    };
+    if (state.webhookTouched){
+      payload.notify_webhook = $("setWebhook").value.trim();
+    }
+    var msg = $("saveMsg");
+    msg.className = "save-msg";
+    $("btnSave").disabled = true;
+    api("api/settings", payload).then(function(r){
+      $("btnSave").disabled = false;
+      if (!r || !r.ok){
+        msg.className = "save-msg on err";
+        msg.textContent = (r && r.error) || "保存失败";
+        return;
+      }
+      state.settingsDirty = false;
+      state.webhookTouched = false;
+      msg.className = "save-msg on";
+      msg.textContent = "已保存";
+      setTimeout(function(){ msg.classList.remove("on"); }, 2200);
+      refresh();
+    }).catch(function(e){
+      $("btnSave").disabled = false;
+      msg.className = "save-msg on err";
+      msg.textContent = "保存失败：" + e;
+    });
+  });
+
+  // ---------------- 软件更新 ----------------
+  $("btnCheckUpdate").addEventListener("click", function(){
+    var b = $("btnCheckUpdate");
+    b.disabled = true;
+    b.textContent = "检查中…";
+    api("api/update/check", {}).then(function(r){
+      if (r && r.update){
+        if (state.data) state.data.update = r.update;
+        renderUpdate(r.update);
+      } else {
+        alert((r && r.error) || "检查更新失败");
+      }
+    }).catch(function(e){
+      alert("检查更新失败：" + e);
+    }).then(function(){
+      b.textContent = "检查更新";
+      b.disabled = false;
+      refresh();
+    });
+  });
+  $("btnInstallUpdate").addEventListener("click", function(){
+    var latest = state.data && state.data.update && state.data.update.latest_version;
+    if (!confirm("将下载并安装新版本" + (latest ? (" v" + latest) : "") + "，安装过程中应用会重启，确定继续？")) return;
+    var b = $("btnInstallUpdate");
+    b.disabled = true;
+    b.textContent = "更新中…";
+    api("api/update/install", {}).then(function(r){
+      if (r && r.update){
+        if (state.data) state.data.update = r.update;
+        renderUpdate(r.update);
+      } else {
+        alert((r && r.error) || "启动更新失败");
+      }
+      refresh();
+    }).catch(function(e){
+      alert("更新失败：" + e);
+    }).then(function(){
+      if (b) b.textContent = "立即更新";
+    });
+  });
+
+  // ---------------- 轮询 ----------------
+  function refresh(){
+    return api("api/status").then(function(s){
+      render(s);
+      schedulePoll(s);
+    }).catch(function(){
+      var pill = $("statePill");
+      pill.className = "pill idle";
+      $("stateText").textContent = "服务未连接";
+    });
+  }
+  var pollMs = 1500;
+  function schedulePoll(s){
+    var updBusy = !!(s && s.update && (s.update.downloading || s.update.installing || s.update.checking));
+    var want = ((s && s.state === "running") || updBusy) ? 1500 : 5000;
+    if (want !== pollMs){
+      pollMs = want;
+      if (state.pollTimer) clearInterval(state.pollTimer);
+      state.pollTimer = setInterval(refresh, pollMs);
+    }
+    var wantTrend = (s && s.state === "running") ? 3000 : 20000;
+    if (wantTrend !== state.trendMs){
+      state.trendMs = wantTrend;
+      if (state.trendTimer) clearInterval(state.trendTimer);
+      state.trendTimer = setInterval(fetchTrend, state.trendMs);
+    }
+  }
+  window.addEventListener("resize", function(){ drawChart(); });
+
+  refresh();
+  fetchTrend();
+  state.pollTimer = setInterval(refresh, pollMs);
+  state.trendTimer = setInterval(fetchTrend, 20000);
+})();
+</script>
+</body>
+</html>

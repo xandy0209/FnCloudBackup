@@ -1,0 +1,172 @@
+#!/bin/bash
+# ---------------------------------------------------------------------------
+# Fn资料云备份（fnphoto-backup）运行控制：start / stop / restart / status
+#
+#   * 后端 pb_server.py（root，监听 127.0.0.1:18765）：管理 rclone 子进程、
+#     定时调度、统计与面板 API
+#   * 同源网关代理 gw_proxy.py：unix socket → 127.0.0.1:18765，
+#     让桌面窗口能以 https 同源方式内嵌 /app/fnphoto-backup/
+#
+# 进程自管（pidfile + nohup），随应用 start/stop 启停；卸载不留 systemd 尾巴。
+# ---------------------------------------------------------------------------
+set -u
+
+APP_NAME="fnphoto-backup"
+APP_ROOT="/var/apps/${APP_NAME}/target"
+BACKEND="${APP_ROOT}/backend/pb_server.py"
+PROXY="${APP_ROOT}/ui/gw_proxy.py"
+SOCKET="${APP_ROOT}/${APP_NAME}.sock"
+DATA_DIR="${PB_DATA_DIR:-/vol1/1000/dockers/rclone-photo-backup}"
+PORT=18765
+RC_PORT=18766
+
+PY="$(command -v python3 2>/dev/null || true)"
+[ -n "$PY" ] || PY="/usr/bin/python3"
+
+mkdir -p "${DATA_DIR}/logs" 2>/dev/null
+BACKEND_PID="${DATA_DIR}/pb.pid"
+GW_PID="${DATA_DIR}/gw.pid"
+LOG_FILE="${DATA_DIR}/logs/app.log"
+
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') [main] $1" >> "$LOG_FILE" 2>/dev/null; }
+alive() { [ -n "${1:-}" ] && kill -0 "${1:-}" 2>/dev/null; }
+
+read_pid() {
+  [ -f "$1" ] || return 1
+  local p
+  p="$(head -n 1 "$1" 2>/dev/null | tr -d '[:space:]')"
+  if alive "$p"; then
+    echo "$p"
+    return 0
+  fi
+  rm -f "$1" 2>/dev/null
+  return 1
+}
+
+ping_backend() {
+  if command -v curl >/dev/null 2>&1; then
+    curl -s --max-time 2 "http://127.0.0.1:${PORT}/api/ping" 2>/dev/null | grep -q '"ok": true'
+    return $?
+  fi
+  return 1
+}
+
+start_backend() {
+  if read_pid "$BACKEND_PID" >/dev/null; then
+    log "backend already running"
+    return 0
+  fi
+  if [ ! -f "$BACKEND" ]; then
+    log "ERROR backend missing: $BACKEND"
+    return 1
+  fi
+  nohup "$PY" "$BACKEND" --data-dir "$DATA_DIR" --port "$PORT" --rc-port "$RC_PORT" \
+      >> "$LOG_FILE" 2>&1 &
+  local pid=$!
+  echo "$pid" > "$BACKEND_PID"
+  local i=0
+  while [ $i -lt 80 ]; do
+    if ! alive "$pid"; then
+      log "ERROR backend exited early (pid=$pid)"
+      rm -f "$BACKEND_PID" 2>/dev/null
+      return 1
+    fi
+    if ping_backend; then
+      log "backend started pid=$pid"
+      return 0
+    fi
+    sleep 0.25
+    i=$((i + 1))
+  done
+  log "WARN backend pid=$pid started but ping not confirmed in 20s"
+  return 0
+}
+
+start_gw() {
+  if read_pid "$GW_PID" >/dev/null; then
+    log "gw already running"
+    return 0
+  fi
+  rm -f "$SOCKET" 2>/dev/null
+  if [ ! -f "$PROXY" ]; then
+    log "ERROR gw_proxy missing: $PROXY"
+    return 1
+  fi
+  nohup "$PY" "$PROXY" --sock "$SOCKET" --target "http://127.0.0.1:${PORT}" \
+      --prefix "/app/${APP_NAME}" >> "$LOG_FILE" 2>&1 &
+  local pid=$!
+  echo "$pid" > "$GW_PID"
+  local i=0
+  while [ $i -lt 25 ]; do
+    if ! alive "$pid"; then
+      log "ERROR gw exited early (pid=$pid)"
+      rm -f "$GW_PID" 2>/dev/null
+      return 1
+    fi
+    if [ -S "$SOCKET" ]; then
+      log "gw started pid=$pid"
+      return 0
+    fi
+    sleep 0.2
+    i=$((i + 1))
+  done
+  log "WARN gw pid=$pid started but socket not confirmed"
+  return 0
+}
+
+stop_all() {
+  local p i
+  p="$(read_pid "$GW_PID" 2>/dev/null || true)"
+  if [ -n "${p:-}" ]; then
+    kill "$p" 2>/dev/null
+    sleep 0.3
+    alive "$p" && kill -9 "$p" 2>/dev/null
+  fi
+  rm -f "$GW_PID" "$SOCKET" 2>/dev/null
+
+  p="$(read_pid "$BACKEND_PID" 2>/dev/null || true)"
+  if [ -n "${p:-}" ]; then
+    kill "$p" 2>/dev/null
+    i=0
+    # 后端收到 SIGTERM 后会先优雅中止 rclone（SIGINT/等待退出），最多给它 28s
+    while [ $i -lt 140 ] && alive "$p"; do
+      sleep 0.2
+      i=$((i + 1))
+    done
+    if alive "$p"; then
+      kill -9 "$p" 2>/dev/null
+    fi
+  fi
+  rm -f "$BACKEND_PID" 2>/dev/null
+  log "stopped"
+}
+
+case "${1:-}" in
+  start)
+    start_backend || exit 1
+    start_gw || exit 1
+    exit 0
+    ;;
+  stop)
+    stop_all
+    exit 0
+    ;;
+  restart)
+    stop_all
+    start_backend || exit 1
+    start_gw || exit 1
+    exit 0
+    ;;
+  status)
+    if read_pid "$BACKEND_PID" >/dev/null; then
+      echo "running"
+      exit 0
+    fi
+    echo "not running"
+    exit 3
+    ;;
+  *)
+    echo "Unknown command: ${1:-<empty>}" >&2
+    exit 1
+    ;;
+esac
