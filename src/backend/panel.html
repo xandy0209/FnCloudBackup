@@ -850,7 +850,9 @@
     if (u.installing){
       titleCls += " new";
       titleTxt = "正在安装 v" + (u.latest_version || "") + "…";
-      subTxt = "正在调用 fnOS 应用中心安装更新，完成后应用会自动重启";
+      subTxt = (u.last_result && u.last_result !== "准备更新…")
+        ? (u.last_result + "（完成后应用会自动重启）")
+        : "正在通过 fnOS 应用中心升级，完成后应用会自动重启";
     } else if (u.downloading){
       titleCls += " new";
       titleTxt = "正在下载 v" + (u.latest_version || "") + "…";
@@ -869,8 +871,8 @@
       if (u.downloaded_ok && u.downloaded_version === u.latest_version){
         subTxt += " · 已下载并通过 sha256 校验";
       }
-      if (u.install_queued || (u.last_result && u.last_result.indexOf("安装命令已完成") >= 0)){
-        subTxt += " · 安装命令已执行，等待服务重启后生效";
+      if (u.install_queued || (u.last_result && u.last_result.indexOf("等待应用重启") >= 0)){
+        subTxt += " · 升级任务已提交，等待应用重启后生效";
         installTxt = "再次更新";
       }
       showInstall = true;

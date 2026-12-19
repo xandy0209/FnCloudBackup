@@ -10,7 +10,7 @@
 - **断点续传**：暂停/停止会优雅中止当前 rclone 进程（SIGINT），已传完的文件下次自动跳过。
 - **实时面板**：本次进度、剩余文件数与大小、实时速率、预计剩余时间、上传速度趋势图、最近备份记录与运行日志。
 - **企微通知**：可配置企业微信机器人 Webhook，备份失败/完成时推送提醒。
-- **软件自动更新**：定时检查 GitHub Release，发现新版本后自动下载 `.fpk`、校验 `.sha256`，在空闲时调用 fnOS 自带的 `appcenter-cli install-fpk` 完成升级（不会打断正在进行的备份）。
+- **软件自动更新**：定时检查 GitHub Release，发现新版本后自动下载 `.fpk`、校验 `.sha256`，在空闲时通过 fnOS 应用中心接口完成升级（不会打断正在进行的备份）。
 - **目录选择器**：本地与云端目录均在弹窗内可视化选择，无需手输路径。
 
 ## 安装
@@ -18,7 +18,7 @@
 从 [Releases](https://github.com/xandy0209/CloudBackup/releases) 下载最新的 `fnphoto-backup-<版本>.fpk`，在 fnOS 应用中心选择「手动安装」安装；或在 NAS 宿主机上执行：
 
 ```bash
-/usr/trim/bin/appcenter-cli install-fpk /path/to/fnphoto-backup-1.2.0.fpk
+/usr/trim/bin/appcenter-cli install-fpk /path/to/fnphoto-backup-1.2.1.fpk
 ```
 
 应用数据保存在 `/vol1/1000/dockers/rclone-photo-backup`（可在启动参数 `--data-dir` 中修改）：
@@ -49,7 +49,8 @@
 - 默认每 6 小时检查一次 `https://api.github.com/repos/xandy0209/CloudBackup/releases/latest`（启动后约 25 秒首次检查）。
 - 仅当 Release 标签（`vX.Y.Z`）高于当前版本、且同时包含 `fnphoto-backup-<版本>.fpk` 与对应的 `.sha256` 文件时才会安装。
 - 下载后校验 sha256，校验失败不会执行安装；安装前会等待备份任务空闲。
-- 通过 fnOS 自带 `/usr/trim/bin/appcenter-cli install-fpk <fpk>` 升级，安装成功由新版本启动时确认并写入历史记录。
+- 通过 fnOS 应用中心守护进程的本地 RPC（unix socket `/run/com.trim.app.center.sock`）升级：`/rpc/v1/download/task` 解包本地 `.fpk` → `/rpc/v1/update/info` 校验升级信息 → `/rpc/v1/update/task` 启动升级（携带 `packageVerification.fingerprint` 作为 `signatureConfirmation`）。应用中心会停止旧版本并启动新版本；新版本启动时根据 `update-pending.json` 确认升级结果并写入历史记录。
+- 注：`appcenter-cli install-fpk` 只能全新安装，对已安装应用会返回 code `10236`，无法用于升级。
 - 可在配置弹窗关闭「自动更新」，关闭后仍可手动点击「检查更新」。安装过程中应用会重启。
 - 更新失败会回写错误原因并自动退避重试；手动更新可随时重试。
 
@@ -68,11 +69,13 @@
 | --- | --- | --- |
 | `PB_UPDATE_REPO` | `xandy0209/CloudBackup` | 检查更新的 GitHub 仓库 |
 | `PB_UPDATE_API_BASE` | `https://api.github.com` | GitHub API 地址（可指向镜像/代理） |
-| `PB_APPCENTER_CLI` | `/usr/trim/bin/appcenter-cli` | fnOS 应用中心命令行路径 |
+| `PB_APPCENTER_SOCK` | `/run/com.trim.app.center.sock` | fnOS 应用中心守护进程 unix socket（本地 fpk 升级 RPC） |
 | `PB_UPDATE_CHECK_SECS` | `21600`（6 小时） | 自动检查间隔（秒） |
 | `PB_UPDATE_FIRST_DELAY` | `25` | 启动后首次检查延时（秒） |
 | `PB_UPDATE_TICK_SECS` | `5` | 更新循环轮询间隔（秒） |
-| `PB_UPDATE_RESTART_WAIT` | `30` | 安装命令返回后等待服务重启的时间（秒） |
+| `PB_UPDATE_RESTART_WAIT` | `30` | 升级任务提交后等待应用被重启的时间（秒） |
+| `PB_UPDATE_RPC_TIMEOUT` | `15` | 单次应用中心 RPC 请求超时（秒） |
+| `PB_UPDATE_PREPARE_TIMEOUT` | `180` | 应用中心解包本地 `.fpk` 的等待超时（秒） |
 
 ## 开发与测试
 
@@ -82,7 +85,7 @@
 python3 tests/test_backend.py    # 后端端到端（mock rclone）
 python3 tests/test_misc.py       # 定时/暂停/优雅退出
 python3 tests/test_mappings.py   # 多目录映射
-python3 tests/test_update.py     # 自动更新（mock GitHub + 假 appcenter-cli）
+python3 tests/test_update.py     # 自动更新（mock GitHub + 假 fnOS 应用中心 RPC）
 python3 tests/visual_maps.py     # UI 端到端（Playwright）
 ```
 

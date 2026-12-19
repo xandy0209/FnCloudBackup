@@ -11,6 +11,7 @@ import json
 import os
 import shutil
 import signal
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -71,6 +72,76 @@ class MockUpdateGH(BaseHTTPRequestHandler):
             self._send(200, UP_PAYLOAD, "application/octet-stream")
             return
         self._send(404, "not found", "text/plain")
+
+VIS_CENTER = {"requests": [], "fpk_sha": ""}
+
+
+class VisCenterHandler(socketserver.StreamRequestHandler):
+    """假 fnOS 应用中心 daemon（unix socket + HTTP/1.1 JSON RPC）。"""
+
+    def handle(self):
+        line = self.rfile.readline()
+        if not line:
+            return
+        parts = line.decode("utf-8", "replace").strip().split()
+        path = parts[1] if len(parts) > 1 else ""
+        headers = {}
+        while True:
+            ln = self.rfile.readline()
+            if not ln or ln in (b"\r\n", b"\n"):
+                break
+            if b":" in ln:
+                k, v = ln.split(b":", 1)
+                headers[k.decode("utf-8", "replace").strip().lower()] = v.decode("utf-8", "replace").strip()
+        try:
+            n = int(headers.get("content-length") or 0)
+        except ValueError:
+            n = 0
+        raw = self.rfile.read(n) if n > 0 else b""
+        try:
+            payload = json.loads(raw.decode("utf-8")) if raw else None
+        except ValueError:
+            payload = None
+        VIS_CENTER["requests"].append({"path": path, "payload": payload})
+
+        def ok(data):
+            return {"code": 0, "msg": "", "data": data}
+
+        if path == "/rpc/v1/download/task":
+            fpk = str((payload or {}).get("path") or "")
+            try:
+                with open(fpk, "rb") as f:
+                    VIS_CENTER["fpk_sha"] = hashlib.sha256(f.read()).hexdigest()
+            except OSError:
+                VIS_CENTER["fpk_sha"] = ""
+            resp = ok({"downloadTaskId": "file_vis"})
+        elif path == "/rpc/v1/download/status":
+            resp = ok({"status": 2, "progress": 1, "installed": True, "packageType": "path",
+                       "path": "/vol1/appcenter-downloads/fnphoto-backup-1.3.0-tpk",
+                       "name": "fnphoto-backup", "version": "1.3.0"})
+        elif path == "/rpc/v1/update/info":
+            resp = ok({"constraint": {"isSystemVersionMatch": True},
+                       "packageVerification": {"status": "unsigned", "fingerprint": "visfp",
+                                               "requiresConfirmation": True},
+                       "wizardInfo": {"installType": "root", "installedVolumeID": 0}})
+        elif path == "/rpc/v1/update/task":
+            resp = ok({"taskId": "1797-vis-fnphoto-backup"})
+        else:
+            resp = {"code": 10001, "msg": "unknown path", "data": None}
+        body = json.dumps(resp, ensure_ascii=False).encode("utf-8")
+        head = ("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                "Content-Length: %d\r\nConnection: close\r\n\r\n" % len(body)).encode("ascii")
+        self.wfile.write(head + body)
+        try:
+            self.wfile.flush()
+        except OSError:
+            pass
+
+
+class VisAppCenter(socketserver.ThreadingUnixStreamServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
 
 FAILS = []
 PASSES = []
@@ -140,16 +211,9 @@ def main():
     shutil.copy(MOCK, os.path.join(data, "rclone"))
     os.chmod(os.path.join(data, "rclone"), 0o755)
     open(os.path.join(data, "rclone.conf"), "w").write("[openlist]\ntype = webdav\n")
-    cli_out = os.path.join(tmp, "upd-cli.out")
-    fake_cli = os.path.join(tmp, "fake-appcenter-cli")
-    open(fake_cli, "w", encoding="utf-8").write(
-        "#!/usr/bin/env python3\n"
-        "import hashlib, os, sys\n"
-        "out = os.environ['FAKE_CLI_OUT']\n"
-        "open(out, 'w').write(' '.join(sys.argv[1:]) + '\\n')\n"
-        "open(out + '.sha', 'w').write(hashlib.sha256(open(sys.argv[-1], 'rb').read()).hexdigest())\n"
-        "sys.exit(0)\n")
-    os.chmod(fake_cli, 0o755)
+    center_sock = os.path.join(tmp, "appcenter.sock")
+    center_srv = VisAppCenter(center_sock, VisCenterHandler)
+    threading.Thread(target=center_srv.serve_forever, daemon=True).start()
     up_srv = ThreadingHTTPServer(("127.0.0.1", UP_PORT), MockUpdateGH)
     threading.Thread(target=up_srv.serve_forever, daemon=True).start()
     open(os.path.join(data, "app-config.json"), "w", encoding="utf-8").write(json.dumps({
@@ -175,8 +239,7 @@ def main():
     env["PB_UPDATE_FIRST_DELAY"] = "3600"
     env["PB_UPDATE_API_BASE"] = "http://127.0.0.1:%d" % UP_PORT
     env["PB_UPDATE_REPO"] = "xandy0209/CloudBackup"
-    env["PB_APPCENTER_CLI"] = fake_cli
-    env["FAKE_CLI_OUT"] = cli_out
+    env["PB_APPCENTER_SOCK"] = center_sock
     env["PB_UPDATE_RESTART_WAIT"] = "0.4"
     env["PB_UPDATE_TICK_SECS"] = "0.2"
     proc = subprocess.Popen([sys.executable, SERVER, "--data-dir", data, "--port", str(PORT),
@@ -237,7 +300,7 @@ def main():
             check("弹窗内软件更新区可见", pg.locator("#cfgUpdate").is_visible() and pg.locator("#cfgUpdate label.switch").is_visible()
                   and pg.locator("#btnCheckUpdate").is_visible() and pg.locator("#updTitle").is_visible()
                   and not pg.locator("#btnInstallUpdate").is_visible() and not pg.locator("#cfgUpdate").evaluate("e => e.closest('.cfg-body').scrollWidth > e.closest('.cfg-body').clientWidth + 1"))
-            check("更新区显示当前版本与仓库", "当前版本 v1.2.0" in pg.locator("#updVersion").inner_text()
+            check("更新区显示当前版本与仓库", "当前版本 v1.2.1" in pg.locator("#updVersion").inner_text()
                   and "xandy0209/CloudBackup" in pg.locator("#updVersion").inner_text(), pg.locator("#updVersion").inner_text())
             check("更新区初始状态尚未检查", pg.locator("#updTitle").inner_text().strip() == "尚未检查更新",
                   pg.locator("#updTitle").inner_text())
@@ -424,7 +487,7 @@ def main():
             check("自动更新恢复开启后状态同步", pg.locator("#setAutoUpdate").is_checked()
                   and (s["update"] or {}).get("auto_update") is True, s.get("update"))
 
-            # ---- 软件更新：检查更新 → 下载校验 → 调用 appcenter-cli ----
+            # ---- 软件更新：检查更新 → 下载校验 → 应用中心 RPC 升级 ----
             pg.click("#btnCheckUpdate")
             wait_ui(lambda: "发现新版本 v1.3.0" in pg.locator("#updTitle").inner_text(), timeout=15, desc="update found")
             check("检查更新后显示新版本", "发现新版本 v1.3.0" in pg.locator("#updTitle").inner_text(),
@@ -439,20 +502,33 @@ def main():
                   pg.locator("#updResult").inner_text())
             pg.screenshot(path=os.path.join(outdir, "config_modal_update.png"))
             pg.click("#btnInstallUpdate")
-            s = wait_api(lambda x: "安装命令已完成" in (x["update"].get("last_result") or "") and not x["update"]["installing"],
+            s = wait_api(lambda x: "等待应用重启" in (x["update"].get("last_result") or "") and not x["update"]["installing"],
                          25, 0.2, "update install queued")
             check("更新安装：无错误", (s["update"] or {}).get("error") == "", (s["update"] or {}).get("error"))
-            wait_ui(lambda: "等待服务重启" in (pg.locator("#updSub").inner_text() + pg.locator("#updTitle").inner_text()),
+            wait_ui(lambda: "等待应用重启" in (pg.locator("#updSub").inner_text() + pg.locator("#updTitle").inner_text()),
                     timeout=10, desc="ui queued hint")
             check("更新安装：按钮文案变为再次更新", pg.locator("#btnInstallUpdate").inner_text().strip() == "再次更新",
                   pg.locator("#btnInstallUpdate").inner_text())
-            wait_ui(lambda: os.path.isfile(cli_out), timeout=10, desc="fake cli ran")
-            cli_txt = open(cli_out, encoding="utf-8").read().strip()
-            check("更新安装调用 install-fpk", cli_txt.startswith("install-fpk ") and cli_txt.endswith("fnphoto-backup-1.3.0.fpk"), cli_txt)
+            wait_ui(lambda: any(r["path"] == "/rpc/v1/update/task" for r in VIS_CENTER["requests"]),
+                    timeout=10, desc="fake app center update task")
+            reqs = [dict(r) for r in VIS_CENTER["requests"]]
+            paths = [r["path"] for r in reqs]
+            check("更新安装走应用中心 RPC",
+                  paths[:1] == ["/rpc/v1/download/task"] and "/rpc/v1/download/status" in paths
+                  and "/rpc/v1/update/info" in paths and paths[-1] == "/rpc/v1/update/task", paths)
+            task_payload = reqs[-1]["payload"] or {}
+            sysp = task_payload.get("systemParameters") or {}
+            check("update/task 载荷含版本与签名指纹",
+                  task_payload.get("updateVersion") == "1.3.0"
+                  and task_payload.get("appName") == "fnphoto-backup"
+                  and task_payload.get("packageType") == "path"
+                  and sysp.get("signatureConfirmation") == "visfp"
+                  and sysp.get("installVolumeID") == 0 and sysp.get("immediateStart") is True,
+                  task_payload)
             exp_sha = hashlib.sha256(UP_PAYLOAD).hexdigest()
-            check("更新安装包 sha256 校验一致", open(cli_out + ".sha", encoding="utf-8").read().strip() == exp_sha)
+            check("更新安装包 sha256 校验一致", VIS_CENTER.get("fpk_sha") == exp_sha, VIS_CENTER.get("fpk_sha"))
             pend = json.load(open(os.path.join(data, "update-pending.json"), encoding="utf-8"))
-            check("更新 pending 标记 1.2.0 → 1.3.0", pend["from"] == "1.2.0" and pend["to"] == "1.3.0", pend)
+            check("更新 pending 标记 1.2.1 → 1.3.0", pend["from"] == "1.2.1" and pend["to"] == "1.3.0", pend)
             pg.screenshot(path=os.path.join(outdir, "config_modal_update_queued.png"))
 
             # ---- 开始备份（运行中锁定）：先关闭弹窗点立即备份，再打开弹窗查看 ----
@@ -603,6 +679,11 @@ def main():
         try:
             up_srv.shutdown()
             up_srv.server_close()
+        except Exception:
+            pass
+        try:
+            center_srv.shutdown()
+            center_srv.server_close()
         except Exception:
             pass
         try:

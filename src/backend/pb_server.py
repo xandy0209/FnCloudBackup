@@ -21,6 +21,7 @@ import re
 import secrets
 import shutil
 import signal
+import socket
 import sqlite3
 import stat
 import subprocess
@@ -33,7 +34,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.2.1"
 APP_NAME = "fnphoto-backup"
 DEFAULT_DATA_DIR = "/vol1/1000/dockers/rclone-photo-backup"
 DEFAULT_PORT = 18765
@@ -41,11 +42,14 @@ DEFAULT_PORT = 18765
 # 自动更新：从 GitHub Release 检查并安装新版本
 APP_REPO = os.environ.get("PB_UPDATE_REPO") or "xandy0209/CloudBackup"
 UPDATE_API_BASE = (os.environ.get("PB_UPDATE_API_BASE") or "https://api.github.com").rstrip("/")
-APPCENTER_CLI = os.environ.get("PB_APPCENTER_CLI") or "/usr/trim/bin/appcenter-cli"
+# fnOS 应用中心守护进程的 unix socket（本地 fpk 升级走它的 HTTP RPC，见 _appcenter_*）
+APPCENTER_SOCK = os.environ.get("PB_APPCENTER_SOCK") or "/run/com.trim.app.center.sock"
 UPDATE_CHECK_INTERVAL = max(60, int(os.environ.get("PB_UPDATE_CHECK_SECS") or 6 * 3600))
 UPDATE_FIRST_DELAY = max(1, int(os.environ.get("PB_UPDATE_FIRST_DELAY") or 25))
 UPDATE_TICK_SECS = max(0.2, float(os.environ.get("PB_UPDATE_TICK_SECS") or 5))
 UPDATE_RESTART_WAIT = max(0.1, float(os.environ.get("PB_UPDATE_RESTART_WAIT") or 30))
+UPDATE_RPC_TIMEOUT = max(1.0, float(os.environ.get("PB_UPDATE_RPC_TIMEOUT") or 15))
+UPDATE_PREPARE_TIMEOUT = max(1.0, float(os.environ.get("PB_UPDATE_PREPARE_TIMEOUT") or 180))
 
 DEFAULT_CONFIG = {
     # source / remote 为旧版单目录字段，保留用于兼容；实际以 mappings 为准
@@ -432,6 +436,162 @@ class DB:
             "SELECT ts,speed,rem_bytes,rem_files FROM samples WHERE ts>=? AND run_id=? ORDER BY ts ASC",
             (int(since_ts), int(run_id)),
         )
+
+
+# --------------------------------------------------------------------------
+# fnOS 应用中心 RPC（AF_UNIX 上的 HTTP/1.1 JSON 接口）
+#
+# 本地 fpk 升级由应用中心守护进程完成，控制口是 unix socket
+# APPCENTER_SOCK（/run/com.trim.app.center.sock），协议为 HTTP/1.1 + JSON：
+#   POST /rpc/v1/download/task   让守护进程解包本地 fpk
+#   POST /rpc/v1/download/status 轮询解包结果（status==2 完成）
+#   POST /rpc/v1/update/info     校验升级（返回 wizardInfo / packageVerification）
+#   POST /rpc/v1/update/task     启动升级（成功后应用会被停止并重启为新版本）
+# 应用中心的 appcenter-cli install-fpk 只能全新安装，对已安装应用返回 10236，
+# 因此升级必须走 update/* 接口。
+# --------------------------------------------------------------------------
+def _unix_http_json(sock_path, method, path, payload=None, timeout=15.0):
+    """通过 unix socket 发 HTTP/1.1 JSON 请求，返回 (http_status, json, text)。"""
+    body = b""
+    lines = [
+        "%s %s HTTP/1.1" % (method, path),
+        "Host: localhost",
+        "User-Agent: fnphoto-backup/%s" % APP_VERSION,
+        "Accept: application/json",
+        "Connection: close",
+    ]
+    if payload is not None:
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        lines.append("Content-Type: application/json")
+        lines.append("Content-Length: %d" % len(body))
+    req = ("\r\n".join(lines) + "\r\n\r\n").encode("utf-8") + body
+
+    sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        sock.connect(sock_path)
+        sock.sendall(req)
+        buf = b""
+        while b"\r\n\r\n" not in buf:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+        if b"\r\n\r\n" not in buf:
+            raise RuntimeError("fnOS 应用中心响应不完整")
+        head, rest = buf.split(b"\r\n\r\n", 1)
+        hlines = head.decode("iso-8859-1", "replace").split("\r\n")
+        m = re.match(r"HTTP/\d\.\d\s+(\d{3})", hlines[0] or "")
+        if not m:
+            raise RuntimeError("fnOS 应用中心响应异常：%s" % (hlines[0] or "")[:80])
+        status = int(m.group(1))
+        hdrs = {}
+        for ln in hlines[1:]:
+            if ":" in ln:
+                k, v = ln.split(":", 1)
+                hdrs[k.strip().lower()] = v.strip()
+
+        def fill(n):
+            nonlocal rest
+            while len(rest) < n:
+                chunk = sock.recv(65536)
+                if not chunk:
+                    return False
+                rest += chunk
+            return True
+
+        if "chunked" in hdrs.get("transfer-encoding", "").lower():
+            raw = bytearray()
+            while True:
+                while b"\r\n" not in rest:
+                    chunk = sock.recv(65536)
+                    if not chunk:
+                        break
+                    rest += chunk
+                if b"\r\n" not in rest:
+                    break
+                line, rest = rest.split(b"\r\n", 1)
+                try:
+                    size = int((line.split(b";")[0].strip() or b"0"), 16)
+                except ValueError:
+                    raise RuntimeError("fnOS 应用中心分块响应异常")
+                if size <= 0:
+                    break
+                if not fill(size + 2):
+                    raw += rest[:size]
+                    break
+                raw += rest[:size]
+                rest = rest[size + 2:]
+            text = bytes(raw).decode("utf-8", "replace")
+        else:
+            cl = hdrs.get("content-length")
+            try:
+                need = int(cl) if cl is not None else -1
+            except ValueError:
+                need = -1
+            if need >= 0:
+                fill(need)
+                text = rest[:need].decode("utf-8", "replace")
+            else:
+                while True:
+                    chunk = sock.recv(65536)
+                    if not chunk:
+                        break
+                    rest += chunk
+                text = rest.decode("utf-8", "replace")
+    finally:
+        try:
+            sock.close()
+        except OSError:
+            pass
+    try:
+        js = json.loads(text) if text.strip() else {}
+    except ValueError:
+        js = {}
+    return status, js, text
+
+
+def _appcenter_err(js):
+    code = js.get("code")
+    msg = str(js.get("msg") or "").strip()
+    try:
+        c = int(code)
+    except (TypeError, ValueError):
+        c = code
+    if c == 10236:
+        return "应用中心拒绝升级（code 10236：该应用已安装或版本相同）"
+    if c == 10030:
+        return "应用中心参数校验失败（code 10030%s）" % (("：" + msg) if msg else "")
+    if msg:
+        return "code=%s：%s" % (c, msg)
+    return "code=%s" % (c,)
+
+
+def _appcenter_rpc(path, payload=None, timeout=None):
+    sock = APPCENTER_SOCK
+    if not os.path.exists(sock):
+        raise RuntimeError("未找到 fnOS 应用中心服务（%s），自动更新仅支持在 fnOS 环境中运行" % sock)
+    t = UPDATE_RPC_TIMEOUT if timeout is None else timeout
+    method = "POST" if payload is not None else "GET"
+    try:
+        status, js, text = _unix_http_json(sock, method, path, payload, t)
+    except socket.timeout:
+        raise RuntimeError("fnOS 应用中心服务响应超时（%s）" % path)
+    except OSError as e:
+        raise RuntimeError("无法连接 fnOS 应用中心服务：%s" % (e,))
+    if status != 200:
+        raise RuntimeError("fnOS 应用中心接口 %s 返回 HTTP %s" % (path, status))
+    if not isinstance(js, dict):
+        raise RuntimeError("fnOS 应用中心接口 %s 返回格式异常：%s" % (path, (text or "")[:120]))
+    return js
+
+
+def _install_log_write(path, text):
+    try:
+        with open(path, "a", encoding="utf-8") as f:
+            f.write("[%s] %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), text))
+    except OSError:
+        pass
 
 
 # --------------------------------------------------------------------------
@@ -2475,6 +2635,101 @@ class BackupManager:
         except OSError:
             return ""
 
+    # ---- fnOS 应用中心本地 fpk 升级（unix socket RPC） ----
+    def _appcenter_prepare(self, fpk, version, log_path=""):
+        """POST /rpc/v1/download/task 解包本地 fpk，并轮询 status 直到完成。"""
+        js = _appcenter_rpc("/rpc/v1/download/task", {
+            "packageSourceType": "file", "sourceID": "", "appName": "",
+            "version": "", "path": fpk, "url": "",
+        })
+        if int(js.get("code") or 0) != 0:
+            raise RuntimeError("应用中心准备安装包失败：%s" % _appcenter_err(js))
+        tid = str((js.get("data") or {}).get("downloadTaskId") or "")
+        if not tid:
+            raise RuntimeError("应用中心未返回安装包任务号")
+        _install_log_write(log_path, "download/task id=%s path=%s" % (tid, fpk))
+        deadline = time.time() + UPDATE_PREPARE_TIMEOUT
+        last = {}
+        while True:
+            if self._stop_evt.is_set():
+                raise RuntimeError("应用正在退出，安装已取消")
+            st = _appcenter_rpc("/rpc/v1/download/status", {"downloadTaskId": tid})
+            if int(st.get("code") or 0) != 0:
+                raise RuntimeError("应用中心解析安装包失败：%s" % _appcenter_err(st))
+            data = st.get("data") or {}
+            last = data
+            try:
+                state = int(data.get("status"))
+            except (TypeError, ValueError):
+                state = -1
+            if state == 2:
+                break
+            if state not in (0, 1):
+                raise RuntimeError("应用中心解析安装包失败（status=%s）" % data.get("status"))
+            if time.time() >= deadline:
+                raise RuntimeError("应用中心解析安装包超时（任务 %s）" % tid)
+            self._stop_evt.wait(0.5)
+        if last.get("installed") is False:
+            raise RuntimeError("应用中心未识别安装包（可能 fpk 损坏或格式不受支持）")
+        pv = str(last.get("version") or "")
+        if pv and parse_version(pv) and parse_version(version) and parse_version(pv) != parse_version(version):
+            raise RuntimeError("应用中心识别的安装包版本不一致（%s ≠ %s）" % (pv, version))
+        _install_log_write(log_path, "download/status done: version=%s path=%s" % (
+            pv or "?", last.get("path") or ""))
+        return last
+
+    def _appcenter_update_info(self, version, log_path=""):
+        """POST /rpc/v1/update/info 校验升级并取 wizardInfo / packageVerification。"""
+        js = _appcenter_rpc("/rpc/v1/update/info", {
+            "updateVersion": version, "appName": APP_NAME, "packageType": "path",
+        })
+        if int(js.get("code") or 0) != 0:
+            raise RuntimeError("应用中心校验升级失败：%s" % _appcenter_err(js))
+        data = js.get("data") or {}
+        cons = data.get("constraint") or {}
+        if cons.get("isSystemVersionMatch") is False:
+            raise RuntimeError("当前 fnOS 系统版本不满足升级要求")
+        pv = data.get("packageVerification") or {}
+        wi = data.get("wizardInfo") or {}
+        _install_log_write(log_path, "update/info ok: verification=%s requiresConfirmation=%s installType=%s installedVolumeID=%s" % (
+            pv.get("status") or "?", pv.get("requiresConfirmation"),
+            wi.get("installType"), wi.get("installedVolumeID")))
+        return data
+
+    def _appcenter_start_update(self, version, info, log_path=""):
+        """POST /rpc/v1/update/task 启动升级；成功后应用中心会停止并重启本应用。"""
+        wi = info.get("wizardInfo") or {}
+        pv = info.get("packageVerification") or {}
+        fp = str(pv.get("fingerprint") or "")
+        try:
+            installed_vol = int(wi.get("installedVolumeID") or 0)
+        except (TypeError, ValueError):
+            installed_vol = 0
+        install_vol = 0 if wi.get("installType") == "root" else installed_vol
+        sysp = {
+            "agreedToProtocol": True,
+            "installVolumeID": install_vol,
+            "dataVolumeId": installed_vol,
+            "immediateStart": True,
+            "apiScope": {},
+        }
+        if fp:
+            sysp["signatureConfirmation"] = fp
+        js = _appcenter_rpc("/rpc/v1/update/task", {
+            "appName": APP_NAME,
+            "packageType": "path",
+            "updateVersion": version,
+            "systemParameters": sysp,
+            "customParameters": [],
+        })
+        if int(js.get("code") or 0) != 0:
+            raise RuntimeError("应用中心启动升级失败：%s" % _appcenter_err(js))
+        tid = str((js.get("data") or {}).get("taskId") or "")
+        if not tid:
+            raise RuntimeError("应用中心未返回升级任务号")
+        _install_log_write(log_path, "update/task id=%s" % tid)
+        return tid
+
     def _install_worker(self, manual=False):
         if not self._install_guard.acquire(blocking=False):
             return
@@ -2510,11 +2765,11 @@ class BackupManager:
                 fpk = self._download_update()
             elif expected and not self._file_sha_matches(fpk, expected):
                 fpk = self._download_update()
-            # 3. 查找 appcenter-cli
-            cli = APPCENTER_CLI
-            if not (os.path.isfile(cli) and os.access(cli, os.X_OK)):
-                raise RuntimeError("未找到 fnOS appcenter-cli（%s），自动更新仅支持在 fnOS 环境中运行" % cli)
-            # 4. 写 pending 标记并启动安装命令（独立会话，避免应用停止时被杀）
+            # 3. 确认 fnOS 应用中心服务可用
+            sock = APPCENTER_SOCK
+            if not os.path.exists(sock):
+                raise RuntimeError("未找到 fnOS 应用中心服务（%s），自动更新仅支持在 fnOS 环境中运行" % sock)
+            # 4. 写 pending 标记（升级过程中本进程会被应用中心停止，新版本启动后据此确认结果）
             os.makedirs(self.update_dir, exist_ok=True)
             pend = {"from": frm, "to": latest, "fpk": fpk, "manual": bool(manual), "ts": int(time.time())}
             with open(pending_path, "w", encoding="utf-8") as f:
@@ -2523,7 +2778,7 @@ class BackupManager:
             with self.update_lock:
                 self.update["installing"] = True
                 self.update["install_started"] = int(time.time())
-                self.update["last_result"] = "正在安装 v%s…" % latest
+                self.update["last_result"] = "正在准备安装 v%s…" % latest
             self._installing_started = True
             self._log("update install start: %s -> %s (manual=%s) fpk=%s" % (frm, latest, manual, fpk))
             try:
@@ -2531,48 +2786,35 @@ class BackupManager:
             except Exception:
                 pass
             log_path = os.path.join(self.update_dir, "install.log")
-            env = dict(os.environ)
-            env["PATH"] = "/usr/trim/bin:" + (env.get("PATH") or "/usr/local/bin:/usr/bin:/bin")
-            with open(log_path, "ab") as lf:
-                lf.write(("\n==== %s install-fpk %s ====\n" % (
-                    time.strftime("%Y-%m-%d %H:%M:%S"), fpk)).encode("utf-8"))
-                lf.flush()
-                proc = subprocess.Popen([cli, "install-fpk", fpk], stdout=lf, stderr=subprocess.STDOUT,
-                                        stdin=subprocess.DEVNULL, env=env, start_new_session=True,
-                                        cwd=self.update_dir)
-            deadline = time.time() + 900
-            rc = None
-            while time.time() < deadline:
-                rc = proc.poll()
-                if rc is not None:
-                    break
-                if self._stop_evt.is_set():
-                    break
-                time.sleep(0.2)
-            if rc is None:
-                if self._stop_evt.is_set():
-                    self._log("update install: service stopping during install, pending kept")
-                    return
-                try:
-                    proc.terminate()
-                except Exception:
-                    pass
-                raise RuntimeError("安装命令执行超时（appcenter-cli 无响应）")
-            if rc != 0:
-                tail = self._tail_file(log_path, 600)
-                raise RuntimeError("安装命令失败（退出码 %s）：%s" % (rc, tail or "无输出"))
-            self._log("update install: appcenter-cli exited 0")
-            # 5. 等待应用被重启（升级流程会停止旧进程）
+            _install_log_write(log_path, "==== update %s -> %s fpk=%s ====" % (frm, latest, fpk))
+            # 5. 通过应用中心 RPC 升级：
+            #    download/task 解包本地 fpk → update/info 校验 → update/task 启动升级
+            with self.update_lock:
+                self.update["last_result"] = "正在校验安装包 v%s…" % latest
+            pkg = self._appcenter_prepare(fpk, latest, log_path)
+            if self._stop_evt.is_set():
+                self._log("update install: service stopping during prepare, pending kept")
+                return
+            info = self._appcenter_update_info(latest, log_path)
+            if self._stop_evt.is_set():
+                self._log("update install: service stopping after update/info, pending kept")
+                return
+            with self.update_lock:
+                self.update["last_result"] = "正在升级到 v%s…" % latest
+            task_id = self._appcenter_start_update(latest, info, log_path)
+            self._log("update install: update task submitted id=%s pkg=%s" % (
+                task_id, pkg.get("path") or ""))
+            # 6. 等待应用被重启（应用中心升级流程会先停止旧进程）
             wait_until = time.time() + UPDATE_RESTART_WAIT
             while time.time() < wait_until and not self._stop_evt.is_set():
                 time.sleep(0.2)
             if self._stop_evt.is_set():
-                self._log("update install: service stopping after install-fpk, pending kept")
+                self._log("update install: service stopping after update task, pending kept")
                 return
             with self.update_lock:
                 self.update["installing"] = False
                 self.update["install_queued"] = True
-                self.update["last_result"] = "安装命令已完成，等待服务重启后生效"
+                self.update["last_result"] = "升级任务已提交，等待应用重启后生效"
                 self.update["downloaded_ok"] = False
                 self.update["downloaded_path"] = ""
             try:
@@ -2580,8 +2822,12 @@ class BackupManager:
                     os.remove(fpk)
             except OSError:
                 pass
-            self._log("update install: process still alive after install-fpk, waiting for restart")
+            self._log("update install: process still alive after update task, waiting for restart")
         except Exception as e:
+            if self._stop_evt.is_set():
+                # 应用正在停止（升级过程中被应用中心停止）：保持 pending 标记，交给新版本启动时确认
+                self._log("update install: service stopping, pending kept (%r)" % (e,))
+                return
             err = self._friendly_update_error(e) if isinstance(e, (urllib.error.URLError, urllib.error.HTTPError)) else str(e)
             with self.update_lock:
                 u = self.update
