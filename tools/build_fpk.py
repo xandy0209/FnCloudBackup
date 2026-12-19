@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""fnphoto-backup FPK 打包。
+"""FnCloudBackup（Fn资料云备份） FPK 打包。
 
 用法: python3 tools/build_fpk.py [version]
-产物: dist/fnphoto-backup-<ver>.fpk (+ .sha256)
+产物: dist/FnCloudBackup-<ver>.fpk (+ .sha256)
 
 包结构（对齐 fnpack / build_shell_app 产物）：
   FPK 顶层   app.tgz  cmd/  config/  ICON.PNG  ICON_256.PNG  manifest  wizard/
@@ -23,10 +23,10 @@ ROOT = os.path.dirname(HERE)
 SRC = os.path.join(ROOT, "src")
 DIST = os.path.join(ROOT, "dist")
 
-APPNAME = "fnphoto-backup"
+APPNAME = "FnCloudBackup"
 TITLE = "Fn资料云备份"
 PORT = 18765
-DESC = ("把 NAS 本地目录每天自动增量备份到云端（经 OpenList WebDAV）：支持多条本地↔云端目录映射、软件自动更新（GitHub Release）、"
+DESC = ("把 NAS 上的照片、文档等重要文件自动增量备份到云端，避免 NAS 硬盘突然故障导致重要文件丢失（经 OpenList WebDAV）：支持多条本地↔云端目录映射、打开软件时检查更新、"
         "立即备份、暂停/继续/停止、剩余文件数与大小、实时速率、剩余时间、上传速度趋势图，"
         "可设置每日定时与企微失败通知。桌面打开为控制面板。"
         "环境要求：需安装并运行 OpenList（或其他 rclone 支持的存储）并配置存储与 rclone remote；首次使用须在面板配置备份目录映射。")

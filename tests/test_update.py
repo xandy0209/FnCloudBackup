@@ -27,17 +27,17 @@ PORT = 18890
 BASE = "http://127.0.0.1:%d" % PORT
 MOCK_PORT = 18991
 
-APP_VERSION = "1.2.2"
-NEXT_VERSION = "1.2.3"
-AUTO_VERSION = "1.2.4"
+APP_VERSION = "1.3.0"
+NEXT_VERSION = "1.3.1"
+AUTO_VERSION = "1.3.2"
 CENTER_FP = "fakefp0123456789abcdef"
-CENTER_TASK_ID = "1797000000000000000-fnphoto-backup"
+CENTER_TASK_ID = "1797000000000000000-FnCloudBackup"
 CENTER_DL_ID = "file_1797000000000000001"
 
 STATE = {
     "mode": "ok",          # ok | notfound | nofpk
     "tag": "v1.2.2",
-    "fpk_name": "fnphoto-backup-1.2.2.fpk",
+    "fpk_name": "FnCloudBackup-1.2.2.fpk",
     "payload": b"",
     "sha_text": "",
     "api_hit": 0,
@@ -61,7 +61,7 @@ CENTER_LOCK = threading.Lock()
 
 def set_release(tag, mode="ok", sha_mode="good"):
     payload = os.urandom(200 * 1024)
-    name = "fnphoto-backup-%s.fpk" % tag.lstrip("vV")
+    name = "FnCloudBackup-%s.fpk" % tag.lstrip("vV")
     digest = hashlib.sha256(payload).hexdigest()
     if sha_mode == "bad":
         digest = "0" * 64
@@ -117,7 +117,7 @@ class MockGH(BaseHTTPRequestHandler):
             rel = {
                 "tag_name": st["tag"],
                 "name": "Fn资料云备份 " + st["tag"],
-                "html_url": "https://github.com/xandy0209/CloudBackup/releases/tag/" + st["tag"],
+                "html_url": "https://github.com/xandy0209/FnCloudBackup/releases/tag/" + st["tag"],
                 "body": "本版本更新说明\n- 自动更新\n- 改名",
                 "published_at": "2026-12-19T00:00:00Z",
                 "assets": assets,
@@ -166,7 +166,7 @@ def center_dispatch(method, path, payload):
         with CENTER_LOCK:
             CENTER["fpk_sha"] = sha
             CENTER["version"] = ver
-            CENTER["pkg_path"] = "/vol1/appcenter-downloads/fnphoto-backup-%s-tpk" % ver
+            CENTER["pkg_path"] = "/vol1/appcenter-downloads/FnCloudBackup-%s-tpk" % ver
             CENTER["status_polls"] = 0
         return ok({"downloadTaskId": CENTER_DL_ID})
     if path == "/rpc/v1/download/status":
@@ -184,7 +184,7 @@ def center_dispatch(method, path, payload):
         if polls < 2:
             return ok({"status": 1, "progress": 0.5, "installed": False})
         wk = {"status": 2, "progress": 1, "installed": True, "packageType": "path",
-              "path": pkg_path, "name": "fnphoto-backup", "version": ver}
+              "path": pkg_path, "name": "FnCloudBackup", "version": ver}
         if mode == "dl_version_mismatch":
             wk["version"] = "9.9.9"
         return ok(wk)
@@ -196,7 +196,7 @@ def center_dispatch(method, path, payload):
                        "wizardInfo": {}, "packageVerification": {}})
         ver = str((payload or {}).get("updateVersion") or "")
         return ok({
-            "applicationInfo": {"appName": "fnphoto-backup", "version": ver},
+            "applicationInfo": {"appName": "FnCloudBackup", "version": ver},
             "constraint": {"isSystemVersionMatch": True, "isArchMatch": True},
             "packageVerification": {"status": "unsigned", "reason": "signature_missing",
                                     "fingerprint": CENTER_FP, "requiresConfirmation": True},
@@ -374,10 +374,8 @@ def main():
     base_env = dict(os.environ)
     base_env.pop("PB_UPDATE_REPO", None)
     base_env["PB_UPDATE_API_BASE"] = "http://127.0.0.1:%d" % MOCK_PORT
-    base_env["PB_UPDATE_REPO"] = "xandy0209/CloudBackup"
+    base_env["PB_UPDATE_REPO"] = "xandy0209/FnCloudBackup"
     base_env["PB_APPCENTER_SOCK"] = sock_path
-    base_env["PB_UPDATE_TICK_SECS"] = "0.2"
-    base_env["PB_UPDATE_CHECK_SECS"] = "60"
     base_env["PB_UPDATE_RESTART_WAIT"] = "0.5"
     base_env["PB_UPDATE_RPC_TIMEOUT"] = "5"
     base_env["PB_UPDATE_PREPARE_TIMEOUT"] = "1.2"
@@ -394,7 +392,6 @@ def main():
 
     up_dir = os.path.join(data, "updates")
     env1 = dict(base_env)
-    env1["PB_UPDATE_FIRST_DELAY"] = "3600"
     proc = start_backend(SERVER, data, PORT, env1)
     try:
         wait_for(lambda: api("/api/ping").get("ok"), desc="backend up")
@@ -404,7 +401,7 @@ def main():
         check(u.get("current_version") == APP_VERSION, "update.current_version == %s" % APP_VERSION)
         check(u.get("auto_update") is False, "update.auto_update false (config)")
         check(u.get("has_update") is False, "initial has_update false")
-        check(u.get("repo") == "xandy0209/CloudBackup", "update.repo")
+        check(u.get("repo") == "xandy0209/FnCloudBackup", "update.repo")
 
         # --- A. 无更新 ---
         print("[A] 无新版本")
@@ -432,6 +429,16 @@ def main():
         check(int(u.get("asset_size")) == len(payload), "asset_size matches")
         check(("releases/tag/v%s" % NEXT_VERSION) in (u.get("release_url") or ""), "release_url")
         check("自动更新" in (u.get("notes") or ""), "release notes present")
+
+        # --- B2. 打开软件触发检测（auto=true）但 auto_update 关闭：只检测不安装 ---
+        print("[B2] 关闭自动更新时 auto 检测不安装")
+        center_reset("ok")
+        r = api("/api/update/check", {"auto": True})
+        check(r.get("ok") is True and (r.get("update") or {}).get("has_update") is True,
+              "auto check found update")
+        time.sleep(1.0)
+        check(center_requests() == [], "auto check does not install when auto_update is false")
+        check(not (api("/api/status")["update"].get("installing")), "not installing when auto_update false")
 
         # --- C. 安装时 sha256 校验失败 ---
         print("[C] 校验失败被拦截")
@@ -500,7 +507,7 @@ def main():
 
         dl_p = reqs[0]["payload"]
         check(dl_p.get("packageSourceType") == "file" and dl_p.get("url") == ""
-              and dl_p.get("path", "").endswith("fnphoto-backup-%s.fpk" % NEXT_VERSION),
+              and dl_p.get("path", "").endswith("FnCloudBackup-%s.fpk" % NEXT_VERSION),
               "download/task payload: %s" % dl_p)
         with CENTER_LOCK:
             got_sha = CENTER["fpk_sha"]
@@ -509,11 +516,11 @@ def main():
             if rq["path"] == "/rpc/v1/download/status":
                 check(rq["payload"].get("downloadTaskId") == CENTER_DL_ID, "download/status task id")
         info_p = [x for x in reqs if x["path"] == "/rpc/v1/update/info"][0]["payload"]
-        check(info_p.get("updateVersion") == NEXT_VERSION and info_p.get("appName") == "fnphoto-backup"
+        check(info_p.get("updateVersion") == NEXT_VERSION and info_p.get("appName") == "FnCloudBackup"
               and info_p.get("packageType") == "path", "update/info payload: %s" % info_p)
         task_p = reqs[-1]["payload"]
         sysp = task_p.get("systemParameters") or {}
-        check(task_p.get("appName") == "fnphoto-backup" and task_p.get("packageType") == "path"
+        check(task_p.get("appName") == "FnCloudBackup" and task_p.get("packageType") == "path"
               and task_p.get("updateVersion") == NEXT_VERSION, "update/task top-level fields")
         check(task_p.get("customParameters") == [], "update/task customParameters []")
         check(sysp.get("agreedToProtocol") is True and sysp.get("immediateStart") is True,
@@ -527,7 +534,7 @@ def main():
         check(pend.get("from") == APP_VERSION and pend.get("to") == NEXT_VERSION,
               "pending marker %s -> %s" % (APP_VERSION, NEXT_VERSION))
         check(pend.get("manual") is True, "pending marker manual=True")
-        check(not os.path.exists(os.path.join(up_dir, "fnphoto-backup-%s.fpk" % NEXT_VERSION)),
+        check(not os.path.exists(os.path.join(up_dir, "FnCloudBackup-%s.fpk" % NEXT_VERSION)),
               "fpk cleaned after update task submitted")
         log_path = os.path.join(up_dir, "install.log")
         check(os.path.isfile(log_path), "install.log written")
@@ -549,7 +556,6 @@ def main():
     assert old_line in code
     open(new_server, "w", encoding="utf-8").write(code.replace(old_line, new_line, 1))
     env2 = dict(base_env)
-    env2["PB_UPDATE_FIRST_DELAY"] = "3600"
     proc2 = start_backend(new_server, data, PORT, env2)
     try:
         wait_for(lambda: api("/api/ping").get("ok"), desc="new backend up")
@@ -571,8 +577,8 @@ def main():
     finally:
         stop_backend(proc2)
 
-    # --- H. 自动更新（auto_update=true，启动延时 1s 自动检查并安装）---
-    print("[H] 自动更新")
+    # --- H. 自动更新（打开软件时前端调用 /api/update/check {auto:true} 触发检测与安装）---
+    print("[H] 打开软件检测触发自动更新")
     cfg_path = os.path.join(data, "app-config.json")
     cfg = json.load(open(cfg_path, encoding="utf-8"))
     cfg["auto_update"] = True
@@ -584,12 +590,17 @@ def main():
     us.setdefault("meta", {})["last_check"] = 0
     json.dump(us, open(us_path, "w", encoding="utf-8"))
     env3 = dict(base_env)
-    env3["PB_UPDATE_FIRST_DELAY"] = "1"
     proc3 = start_backend(new_server, data, PORT, env3)
     try:
         wait_for(lambda: api("/api/ping").get("ok"), desc="auto backend up")
         u = api("/api/status")["update"]
         check(u.get("auto_update") is True, "update.auto_update true")
+        # 启动后不会后台自动检查（无 6 小时轮询）
+        time.sleep(1.2)
+        check(center_requests() == [], "no background update check after startup")
+        r = api("/api/update/check", {"auto": True})
+        check(r.get("ok") is True and (r.get("update") or {}).get("has_update") is True,
+              "open-time auto check found v" + AUTO_VERSION)
         wait_for(lambda: any(x["path"] == "/rpc/v1/update/task" for x in center_requests()),
                  timeout=25, desc="auto update task submitted")
         wait_for(lambda: (lambda x: x if (not x.get("installing") and "等待应用重启" in (x.get("last_result") or "")) else None)(
@@ -624,7 +635,6 @@ def main():
             "mappings": [{"id": "default", "local": "/tmp/none", "remote": "openlist:/189/mynas", "enabled": True}],
         }, f)
     env4 = dict(base_env)
-    env4["PB_UPDATE_FIRST_DELAY"] = "3600"
     env4["PB_APPCENTER_SOCK"] = os.path.join(tmp, "no-such-center.sock")
     set_release("v" + NEXT_VERSION)
     proc4 = start_backend(SERVER, data2, PORT, env4)

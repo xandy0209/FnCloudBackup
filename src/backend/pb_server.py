@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Fn资料云备份（fnphoto-backup）后端服务。
+"""Fn资料云备份（FnCloudBackup）后端服务。
 
 职责：
   * 管理 rclone copy 子进程（--rc 暴露实时统计，SIGINT 优雅中止、可续传）
@@ -34,19 +34,16 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote
 
-APP_VERSION = "1.2.2"
-APP_NAME = "fnphoto-backup"
+APP_VERSION = "1.3.0"
+APP_NAME = "FnCloudBackup"
 DEFAULT_DATA_DIR = "/vol1/1000/dockers/rclone-photo-backup"
 DEFAULT_PORT = 18765
 
 # 自动更新：从 GitHub Release 检查并安装新版本
-APP_REPO = os.environ.get("PB_UPDATE_REPO") or "xandy0209/CloudBackup"
+APP_REPO = os.environ.get("PB_UPDATE_REPO") or "xandy0209/FnCloudBackup"
 UPDATE_API_BASE = (os.environ.get("PB_UPDATE_API_BASE") or "https://api.github.com").rstrip("/")
 # fnOS 应用中心守护进程的 unix socket（本地 fpk 升级走它的 HTTP RPC，见 _appcenter_*）
 APPCENTER_SOCK = os.environ.get("PB_APPCENTER_SOCK") or "/run/com.trim.app.center.sock"
-UPDATE_CHECK_INTERVAL = max(60, int(os.environ.get("PB_UPDATE_CHECK_SECS") or 6 * 3600))
-UPDATE_FIRST_DELAY = max(1, int(os.environ.get("PB_UPDATE_FIRST_DELAY") or 25))
-UPDATE_TICK_SECS = max(0.2, float(os.environ.get("PB_UPDATE_TICK_SECS") or 5))
 UPDATE_RESTART_WAIT = max(0.1, float(os.environ.get("PB_UPDATE_RESTART_WAIT") or 30))
 UPDATE_RPC_TIMEOUT = max(1.0, float(os.environ.get("PB_UPDATE_RPC_TIMEOUT") or 15))
 UPDATE_PREPARE_TIMEOUT = max(1.0, float(os.environ.get("PB_UPDATE_PREPARE_TIMEOUT") or 180))
@@ -460,7 +457,7 @@ def _unix_http_json(sock_path, method, path, payload=None, timeout=15.0):
     lines = [
         "%s %s HTTP/1.1" % (method, path),
         "Host: localhost",
-        "User-Agent: fnphoto-backup/%s" % APP_VERSION,
+        "User-Agent: FnCloudBackup/%s" % APP_VERSION,
         "Accept: application/json",
         "Connection: close",
     ]
@@ -616,7 +613,7 @@ def _http_get_quick(url, timeout=0.8, limit=1024):
     """本地探测 GET，绕过系统代理；失败返回 None。"""
     try:
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        req = urllib.request.Request(url, headers={"User-Agent": "fnphoto-backup-env/%s" % APP_VERSION})
+        req = urllib.request.Request(url, headers={"User-Agent": "FnCloudBackup-env/%s" % APP_VERSION})
         with opener.open(req, timeout=timeout) as r:
             return r.read(limit)
     except Exception:
@@ -747,12 +744,13 @@ class BackupManager:
         self._upersist = self._load_update_persist()
         self._install_guard = threading.Lock()
         self._installing_started = False
+        self._auto_install_pending = False
         self.update = self._init_update_state()
 
-        # 启动后台：初始扫描 + 调度 + 自动更新
+        # 启动后台：初始扫描 + 定时调度
+        # 更新检测不在此处轮询：每次打开软件（加载面板）时由前端调用 /api/update/check 检测一次
         threading.Thread(target=self._startup_scan, daemon=True).start()
         threading.Thread(target=self._scheduler_loop, daemon=True).start()
-        threading.Thread(target=self._update_loop, daemon=True).start()
 
     # ------------------------------------------------------------------
     # 配置
@@ -1472,7 +1470,7 @@ class BackupManager:
             log_path = os.path.join(self.log_dir, "backup-%s.log" % time.strftime("%Y%m%d-%H%M%S"))
             try:
                 with open(log_path, "w", encoding="utf-8") as f:
-                    f.write("=== fnphoto-backup run #%d start %s CST trigger=%s mappings=%d valid=%d pending=%d files / %d bytes ===\n"
+                    f.write("=== FnCloudBackup run #%d start %s CST trigger=%s mappings=%d valid=%d pending=%d files / %d bytes ===\n"
                             % (run_id, cst_date() + " " + cst_hms(), trigger, len(map_states),
                                valid_count, initial_files, initial_bytes))
                     for ms in map_states:
@@ -2663,7 +2661,7 @@ class BackupManager:
 
     @staticmethod
     def _update_headers(accept="application/vnd.github+json"):
-        return {"User-Agent": "fnphoto-backup/%s" % APP_VERSION, "Accept": accept}
+        return {"User-Agent": "FnCloudBackup/%s" % APP_VERSION, "Accept": accept}
 
     def _update_opener(self):
         return urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -2696,7 +2694,7 @@ class BackupManager:
                 cur = parse_version(APP_VERSION)
                 has_upd = bool(cur and lv > cur)
                 assets = rel.get("assets") or []
-                expected_fpk = "fnphoto-backup-%s.fpk" % latest
+                expected_fpk = "%s-%s.fpk" % (APP_NAME, latest)
                 fpk = None
                 for a in assets:
                     if str(a.get("name") or "") == expected_fpk:
@@ -2814,7 +2812,7 @@ class BackupManager:
             self.update["error"] = ""
             self.update["downloaded_ok"] = False
         self._log("update download start: %s" % url)
-        req = urllib.request.Request(url, headers={"User-Agent": "fnphoto-backup/%s" % APP_VERSION,
+        req = urllib.request.Request(url, headers={"User-Agent": "FnCloudBackup/%s" % APP_VERSION,
                                                    "Accept": "application/octet-stream"})
         h = hashlib.sha256()
         got = 0
@@ -3116,38 +3114,42 @@ class BackupManager:
         finally:
             self._install_guard.release()
 
-    def _update_loop(self):
-        next_check = time.time() + UPDATE_FIRST_DELAY
-        next_attempt = 0.0
-        while not self._stop_evt.is_set():
+    def maybe_auto_install(self):
+        """打开软件检测到新版本后：若开启自动更新且当前空闲，后台等待任务空闲后安装。"""
+        with self.update_lock:
+            if not bool(self.cfg.get("auto_update", True)):
+                return
+            u = self.update
+            if (not u.get("has_update") or u.get("installing") or u.get("downloading")
+                    or u.get("checking") or u.get("install_queued")):
+                return
+            if time.time() < float(u.get("retry_after") or 0):
+                return
+            if getattr(self, "_auto_install_pending", False):
+                return
+            self._auto_install_pending = True
+
+        def run():
             try:
-                auto = bool(self.cfg.get("auto_update", True))
-                now = time.time()
-                if auto and now >= next_check:
-                    with self.update_lock:
-                        lc = float(self.update.get("last_check") or 0)
-                    if lc == 0 or now - lc >= UPDATE_CHECK_INTERVAL:
-                        self.check_update(manual=False)
-                    next_check = time.time() + UPDATE_CHECK_INTERVAL
-                if auto and now >= next_attempt and self._auto_install_ready():
-                    with self.update_lock:
-                        u = self.update
-                        ready = (bool(u.get("has_update")) and not u.get("installing")
-                                 and not u.get("downloading") and not u.get("checking")
-                                 and not u.get("install_queued")
-                                 and now >= float(u.get("retry_after") or 0))
-                        latest = str(u.get("latest_version") or "")
-                    if ready:
-                        self._log("auto update: try install v%s" % latest)
-                        self._install_worker(manual=False)
-                        with self.update_lock:
-                            err = bool(self.update.get("error"))
-                            installing = bool(self.update.get("installing"))
-                        if err or not installing:
-                            next_attempt = time.time() + 1800
-            except Exception as e:
-                self._log("update loop error: %r" % (e,))
-            self._stop_evt.wait(UPDATE_TICK_SECS)
+                while not self._stop_evt.is_set():
+                    if self._auto_install_ready():
+                        break
+                    self._stop_evt.wait(2.0)
+                else:
+                    return
+                with self.update_lock:
+                    u = self.update
+                    ok = (bool(self.cfg.get("auto_update", True)) and bool(u.get("has_update"))
+                          and not u.get("installing") and not u.get("install_queued"))
+                    latest = str(u.get("latest_version") or "")
+                if ok:
+                    self._log("auto update: try install v%s" % latest)
+                    self._install_worker(manual=False)
+            finally:
+                with self.update_lock:
+                    self._auto_install_pending = False
+
+        threading.Thread(target=run, daemon=True).start()
 
     # ------------------------------------------------------------------
     # 退出
@@ -3216,7 +3218,7 @@ def human_duration(sec):
 # HTTP 服务
 # --------------------------------------------------------------------------
 class Handler(BaseHTTPRequestHandler):
-    server_version = "fnphoto-backup/" + APP_VERSION
+    server_version = "FnCloudBackup/" + APP_VERSION
     manager = None
     panel_path = None
 
@@ -3331,7 +3333,10 @@ class Handler(BaseHTTPRequestHandler):
                 self._json({"ok": True, "local": res})
                 return
             if p == "/api/update/check":
-                res = m.check_update(manual=True)
+                auto = bool(body.get("auto"))
+                res = m.check_update(manual=not auto)
+                if auto:
+                    m.maybe_auto_install()
                 self._json({"ok": True, "update": res})
                 return
             if p == "/api/update/install":

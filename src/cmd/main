@@ -1,17 +1,17 @@
 #!/bin/bash
 # ---------------------------------------------------------------------------
-# Fn资料云备份（fnphoto-backup）运行控制：start / stop / restart / status
+# Fn资料云备份（FnCloudBackup）运行控制：start / stop / restart / status
 #
 #   * 后端 pb_server.py（root，监听 127.0.0.1:18765）：管理 rclone 子进程、
 #     定时调度、统计与面板 API
 #   * 同源网关代理 gw_proxy.py：unix socket → 127.0.0.1:18765，
-#     让桌面窗口能以 https 同源方式内嵌 /app/fnphoto-backup/
+#     让桌面窗口能以 https 同源方式内嵌 /app/FnCloudBackup/
 #
 # 进程自管（pidfile + nohup），随应用 start/stop 启停；卸载不留 systemd 尾巴。
 # ---------------------------------------------------------------------------
 set -u
 
-APP_NAME="fnphoto-backup"
+APP_NAME="FnCloudBackup"
 APP_ROOT="/var/apps/${APP_NAME}/target"
 BACKEND="${APP_ROOT}/backend/pb_server.py"
 PROXY="${APP_ROOT}/ui/gw_proxy.py"
