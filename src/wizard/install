@@ -16,7 +16,7 @@
       },
       {
         "type": "tips",
-        "helpText": "2. rclone 配置：数据目录 /vol1/1000/dockers/rclone-photo-backup/rclone.conf 中需配置好对应存储的 remote（OpenList 场景默认 remote 名为 openlist，类型为 WebDAV，指向 OpenList 服务）。"
+        "helpText": "2. rclone 配置：在应用数据目录下的 rclone.conf 中配置好对应存储的 remote（OpenList 场景默认 remote 名为 openlist，类型为 WebDAV，指向 OpenList 服务）；数据目录可通过启动参数 --data-dir 或环境变量 PB_DATA_DIR 指定，首次启动自动创建。"
       },
       {
         "type": "tips",

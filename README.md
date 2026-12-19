@@ -1,13 +1,13 @@
 # Fn资料云备份（FnCloudBackup）
 
-飞牛 fnOS 上的全类型文件云端增量备份应用。NAS 硬盘可能突然故障——照片、文档、合同、家庭影像等重要文件一旦丢失往往无法挽回；本软件的核心价值就是把 NAS 上的重要文件持续、增量地备份到云端，避免硬盘突然损坏导致数据丢失。通过 OpenList（WebDAV）把本地目录每天自动备份到云端，并提供一个网页控制面板实时查看进度、速度与历史记录。
+飞牛 fnOS 上的全类型文件云端增量备份应用。NAS 硬盘可能突然故障——照片、文档、合同、家庭影像等重要文件一旦丢失往往无法挽回；本软件的核心价值就是把 NAS 上的重要文件持续、增量地备份到云端，避免硬盘突然损坏导致数据丢失。通过 OpenList（WebDAV）把选定的本地目录定时或手动增量备份到云端，并提供一个网页控制面板实时查看进度、速度与历史记录。
 
 ## 环境要求
 
 安装与使用前请确认：
 
 1. **OpenList（或其它 rclone 支持的存储）**：需在 NAS 上安装并运行 OpenList（Docker 容器或应用中心安装），并在 OpenList 中添加至少一个存储（如天翼云盘、WebDAV 等）。如果你使用其它 rclone 支持的存储（S3、WebDAV 等），需要自行准备 rclone remote 配置。
-2. **rclone remote 配置**：数据目录 `/vol1/1000/dockers/rclone-photo-backup/rclone.conf` 中需配置好对应 remote（OpenList 场景默认 remote 名为 `openlist`，类型为 WebDAV，指向 OpenList 服务）。
+2. **rclone remote 配置**：在应用数据目录下的 `rclone.conf` 中配置好对应 remote（OpenList 场景默认 remote 名为 `openlist`，类型为 WebDAV，指向 OpenList 服务）。应用数据目录可通过启动参数 `--data-dir` 或环境变量 `PB_DATA_DIR` 指定，首次启动自动创建。
 3. **首次配置目录映射**：软件默认不预置任何备份目录映射，首次使用必须打开控制面板「配置」添加「本地目录 → 云端目录」映射并保存；未配置映射前不会执行备份，也不会触发定时任务。
 4. **环境自检提示**：控制面板会自动检测 OpenList 是否安装、是否运行以及是否已配置存储——未安装 OpenList、OpenList 未运行、已安装但尚未配置存储时都会在首页与配置弹窗给出对应提示。
 5. **安装界面说明**：FPK 安装向导（`wizard/install`）会明确列出上述环境要求，需勾选确认后才能继续安装。
@@ -32,7 +32,7 @@
 ```
 
 
-应用数据保存在 `/vol1/1000/dockers/rclone-photo-backup`（可在启动参数 `--data-dir` 中修改）：
+应用数据保存在应用数据目录中（首次启动自动创建，可通过启动参数 `--data-dir` 或环境变量 `PB_DATA_DIR` 指定）：
 
 | 文件/目录 | 说明 |
 | --- | --- |
