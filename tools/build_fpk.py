@@ -93,12 +93,47 @@ SHELL_HTML = """<!doctype html>
   function topDoc(){
     try { return window.top.document; } catch(e){ return null; }
   }
+  function commonAncestor(a, b){
+    var n = a, chain = [];
+    while (n){ chain.push(n); n = n.parentElement; }
+    var m = b;
+    while (m){
+      if (chain.indexOf(m) >= 0) return m;
+      m = m.parentElement;
+    }
+    return null;
+  }
+  function distTo(node, anc){
+    var d = 0, n = node;
+    while (n && n !== anc){ n = n.parentElement; d++; }
+    return n === anc ? d : 9999;
+  }
+  // 限定在“承载本应用 iframe 的那个窗口”的标题栏内注入：
+  // fnOS 同时打开多个应用窗口时，桌面里存在多个标题栏，不能再用 document.querySelector 取第一个，
+  // 否则按钮会插到别的软件窗口上。
   function findHeader(d){
     if (!d) return null;
-    try {
-      return d.querySelector('.trim-ui__app-layout--header')
-          || d.querySelector('[class*="app-layout--header"]');
-    } catch(e){ return null; }
+    var fe = null;
+    try { fe = window.frameElement; } catch(e){ fe = null; }
+    if (!fe || !fe.isConnected) return null;
+    var node = fe.parentElement;
+    var hops = 0;
+    var best = null, bestScore = 1e9;
+    while (node && node !== d.documentElement){
+      if (hops > bestScore + 2) break;
+      var hs = node.querySelectorAll('.trim-ui__app-layout--header, [class*="app-layout--header"]');
+      for (var i = 0; i < hs.length; i++){
+        var h = hs[i];
+        if (h === fe || h.contains(fe) || fe.contains(h)) continue;
+        var lca = commonAncestor(h, fe);
+        if (!lca) continue;
+        var score = distTo(h, lca) + distTo(fe, lca);
+        if (score < bestScore){ bestScore = score; best = h; }
+      }
+      node = node.parentElement;
+      hops++;
+    }
+    return best;
   }
   function findCtrlZone(hdr, titleEl){
     for (var i = 0; i < hdr.children.length; i++){
@@ -131,13 +166,17 @@ SHELL_HTML = """<!doctype html>
   function tryInject(){
     var d = topDoc();
     if (!d) return false;
+    var old = d.getElementById(INJECT_ID);
     var hdr = findHeader(d);
-    if (!hdr) return false;
+    if (!hdr){
+      // 本应用窗口已关闭/不可用：顺手清掉可能的残留节点，避免按钮留在别的窗口上
+      if (old && old.parentNode) old.parentNode.removeChild(old);
+      return false;
+    }
     var titleEl = hdr.querySelector('.trim-ui__app-layout--header-title')
                || hdr.querySelector('[class*="header-title"]');
     var ctrlZone = findCtrlZone(hdr, titleEl);
     if (!ctrlZone) return false;
-    var old = d.getElementById(INJECT_ID);
     if (old && old.parentNode === ctrlZone && old.getAttribute('data-shell-ready') === '1') return true;
     if (old && old.parentNode) old.parentNode.removeChild(old);
     var wrap = buildActions(d);
