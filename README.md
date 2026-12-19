@@ -28,7 +28,7 @@
 从 [Releases](https://github.com/xandy0209/FnCloudBackup/releases) 下载最新的 `FnCloudBackup-<版本>.fpk`，在 fnOS 应用中心选择「手动安装」安装；或在 NAS 宿主机上执行：
 
 ```bash
-/usr/trim/bin/appcenter-cli install-fpk /path/to/FnCloudBackup-1.3.1.fpk
+/usr/trim/bin/appcenter-cli install-fpk /path/to/FnCloudBackup-1.3.2.fpk
 ```
 
 

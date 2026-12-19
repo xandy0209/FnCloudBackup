@@ -34,7 +34,7 @@ from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs, quote
 
-APP_VERSION = "1.3.1"
+APP_VERSION = "1.3.2"
 APP_NAME = "FnCloudBackup"
 DEFAULT_DATA_DIR = "/vol1/1000/dockers/rclone-photo-backup"
 DEFAULT_PORT = 18765

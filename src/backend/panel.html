@@ -424,7 +424,7 @@
     </div>
   </div>
 
-  <div class="footer" id="footer">rclone copy --size-only（只增不删）</div>
+  <div class="footer" id="footer">© 2026 FnCloudBackup 版权所有</div>
 </div>
 
 
@@ -879,15 +879,6 @@
       var sameDay = d.getFullYear() === today.getFullYear() && d.getMonth() === today.getMonth() && d.getDate() === today.getDate();
       nr.textContent = "下次 " + (sameDay ? "今天 " : (sch.next_run && (sch.next_run * 1000 - Date.now() < 36 * 3600 * 1000) ? "明天 " : (pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " "))) + fmtHM(sch.next_run);
     }
-    var footTxt;
-    if (enabledMaps.length > 1){
-      footTxt = "备份目标 " + enabledMaps.length + " 个云端目录";
-    } else if (enabledMaps.length === 1){
-      footTxt = "备份目标 " + enabledMaps[0].remote;
-    } else {
-      footTxt = "尚未配置备份目标";
-    }
-    $("footer").textContent = footTxt + " · 仅上传新增或变更的文件，不删除云端已有文件 · v" + (s.version || "");
   }
 
   function renderTopUpdate(u){
