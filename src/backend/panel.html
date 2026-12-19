@@ -1254,6 +1254,18 @@
   });
 
   // ---------------- 配置弹窗 ----------------
+  // 关闭弹窗视为放弃本次未保存的修改：草稿回退到已保存配置，设置控件也恢复为已保存值
+  function discardConfigDraft(){
+    var cfg = (state.data && state.data.config) || {};
+    var saved = cfg.mappings || [];
+    state.draft = cloneMaps(saved);
+    state.mappingDirty = false;
+    state.mappingSig = mapsSig(saved);
+    state.mapDomSig = "";
+    state.settingsDirty = false;
+    state.webhookTouched = false;
+    setMapMsg("", "", false);
+  }
   function openConfig(){
     $("cfgMask").hidden = false;
     $("cfgBody").scrollTop = 0;
@@ -1262,6 +1274,9 @@
   }
   function closeConfig(){
     $("cfgMask").hidden = true;
+    discardConfigDraft();
+    if (state.data) render(state.data);
+    else updateMapButtons();
   }
   $("btnConfig").addEventListener("click", openConfig);
   $("topVer").addEventListener("click", function(){

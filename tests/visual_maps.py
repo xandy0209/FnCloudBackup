@@ -31,7 +31,7 @@ PORT = 18872
 BASE = "http://127.0.0.1:%d" % PORT
 UP_PORT = 18993
 UP_PAYLOAD = os.urandom(4096)
-UP_STATE = {"api_hit": 0, "tag": "v1.3.0"}
+UP_STATE = {"api_hit": 0, "tag": "v1.3.1"}
 
 FAKE_DOCKER = r'''#!/usr/bin/env python3
 import json, os, sys
@@ -96,7 +96,7 @@ class MockUpdateGH(BaseHTTPRequestHandler):
 
     def do_GET(self):
         base = "http://127.0.0.1:%d" % UP_PORT
-        ver = str(UP_STATE.get("tag") or "v1.3.0").lstrip("vV")
+        ver = str(UP_STATE.get("tag") or "v1.3.1").lstrip("vV")
         name = "FnCloudBackup-%s.fpk" % ver
         if self.path.startswith("/repos/"):
             UP_STATE["api_hit"] += 1
@@ -167,8 +167,8 @@ class VisCenterHandler(socketserver.StreamRequestHandler):
             resp = ok({"downloadTaskId": "file_vis"})
         elif path == "/rpc/v1/download/status":
             resp = ok({"status": 2, "progress": 1, "installed": True, "packageType": "path",
-                       "path": "/vol1/appcenter-downloads/FnCloudBackup-1.3.1-tpk",
-                       "name": "FnCloudBackup", "version": "1.3.1"})
+                       "path": "/vol1/appcenter-downloads/FnCloudBackup-1.3.2-tpk",
+                       "name": "FnCloudBackup", "version": "1.3.2"})
         elif path == "/rpc/v1/update/info":
             resp = ok({"constraint": {"isSystemVersionMatch": True},
                        "packageVerification": {"status": "unsigned", "fingerprint": "visfp",
@@ -335,7 +335,7 @@ def main():
             check("首页标题为 Fn资料云备份", pg.locator("h1").inner_text().strip() == "Fn资料云备份",
                   pg.locator("h1").inner_text())
             wait_ui(lambda: pg.locator("#topVerState").inner_text().strip() != "", timeout=15, desc="top update state")
-            check("顶部版本徽章显示 v1.3.0", pg.locator("#topVerNum").inner_text().strip() == "v1.3.0",
+            check("顶部版本徽章显示 v1.3.1", pg.locator("#topVerNum").inner_text().strip() == "v1.3.1",
                   pg.locator("#topVerNum").inner_text())
             tb = pg.locator("#topVer").bounding_box()
             cb = pg.locator("#btnConfig").bounding_box()
@@ -386,7 +386,7 @@ def main():
             check("弹窗内软件更新区可见", pg.locator("#cfgUpdate").is_visible() and pg.locator("#cfgUpdate label.switch").is_visible()
                   and pg.locator("#btnCheckUpdate").is_visible() and pg.locator("#updTitle").is_visible()
                   and not pg.locator("#btnInstallUpdate").is_visible() and not pg.locator("#cfgUpdate").evaluate("e => e.closest('.cfg-body').scrollWidth > e.closest('.cfg-body').clientWidth + 1"))
-            check("更新区显示当前版本与仓库", "当前版本 v1.3.0" in pg.locator("#updVersion").inner_text()
+            check("更新区显示当前版本与仓库", "当前版本 v1.3.1" in pg.locator("#updVersion").inner_text()
                   and "xandy0209/FnCloudBackup" in pg.locator("#updVersion").inner_text(), pg.locator("#updVersion").inner_text())
             check("更新区显示打开软件检测结果", "已是最新版本" in pg.locator("#updTitle").inner_text().strip(),
                   pg.locator("#updTitle").inner_text())
@@ -503,6 +503,21 @@ def main():
             pg.wait_for_timeout(250)
             check("再次打开弹窗仍 2 行", rows.count() == 2, rows.count())
 
+            # ---- 未保存的新增映射/设置：关闭弹窗后应丢弃 ----
+            tr0 = pg.locator("#setTransfers").input_value()
+            pg.click("#btnAddMap")
+            check("临时新增第 3 行", rows.count() == 3, rows.count())
+            pg.locator("#setTransfers").select_option("5" if tr0 != "5" else "3")
+            pg.click("#cfgDone")
+            pg.wait_for_timeout(250)
+            pg.click("#btnConfig")
+            pg.wait_for_selector("#cfgMask:not([hidden])")
+            pg.wait_for_timeout(250)
+            check("未保存的新增映射关闭后被丢弃", rows.count() == 2, rows.count())
+            check("未保存的设置关闭后恢复已保存值", pg.locator("#setTransfers").input_value() == tr0,
+                  pg.locator("#setTransfers").input_value() + " != " + tr0)
+            check("丢弃后保存按钮禁用", pg.locator("#btnSave").is_disabled())
+
             # ---- 停用第 2 行并保存 ----
             rows.nth(1).locator("label.switch").click()
             pg.wait_for_timeout(200)
@@ -574,20 +589,20 @@ def main():
                   and (s["update"] or {}).get("auto_update") is True, s.get("update"))
 
             # ---- 软件更新：手动检查更新 → 下载校验 → 应用中心 RPC 升级 ----
-            UP_STATE["tag"] = "v1.3.1"
+            UP_STATE["tag"] = "v1.3.2"
             pg.click("#btnCheckUpdate")
-            wait_ui(lambda: "发现新版本 v1.3.1" in pg.locator("#updTitle").inner_text(), timeout=15, desc="update found")
-            check("检查更新后显示新版本", "发现新版本 v1.3.1" in pg.locator("#updTitle").inner_text(),
+            wait_ui(lambda: "发现新版本 v1.3.2" in pg.locator("#updTitle").inner_text(), timeout=15, desc="update found")
+            check("检查更新后显示新版本", "发现新版本 v1.3.2" in pg.locator("#updTitle").inner_text(),
                   pg.locator("#updTitle").inner_text())
             check("手动检测到新版本不自动安装", not api("/api/status")["update"]["installing"]
-                  and "发现新版本 v1.3.1" in pg.locator("#topVerState").inner_text(),
+                  and "发现新版本 v1.3.2" in pg.locator("#topVerState").inner_text(),
                   pg.locator("#topVerState").inner_text())
             check("显示立即更新按钮", pg.locator("#btnInstallUpdate").is_visible()
                   and not pg.locator("#btnInstallUpdate").is_disabled())
             check("显示版本说明", pg.locator("#updNotes").is_visible() and "自动更新" in pg.locator("#updNotes").inner_text(),
                   pg.locator("#updNotes").inner_text())
             check("显示发布页链接", pg.locator("#linkRelease").is_visible()
-                  and "releases/tag/v1.3.1" in (pg.locator("#linkRelease").get_attribute("href") or ""),
+                  and "releases/tag/v1.3.2" in (pg.locator("#linkRelease").get_attribute("href") or ""),
                   pg.locator("#linkRelease").get_attribute("href"))
             check("更新区显示上次检查", "上次检查" in pg.locator("#updResult").inner_text(),
                   pg.locator("#updResult").inner_text())
@@ -610,7 +625,7 @@ def main():
             task_payload = reqs[-1]["payload"] or {}
             sysp = task_payload.get("systemParameters") or {}
             check("update/task 载荷含版本与签名指纹",
-                  task_payload.get("updateVersion") == "1.3.1"
+                  task_payload.get("updateVersion") == "1.3.2"
                   and task_payload.get("appName") == "FnCloudBackup"
                   and task_payload.get("packageType") == "path"
                   and sysp.get("signatureConfirmation") == "visfp"
@@ -619,7 +634,7 @@ def main():
             exp_sha = hashlib.sha256(UP_PAYLOAD).hexdigest()
             check("更新安装包 sha256 校验一致", VIS_CENTER.get("fpk_sha") == exp_sha, VIS_CENTER.get("fpk_sha"))
             pend = json.load(open(os.path.join(data, "update-pending.json"), encoding="utf-8"))
-            check("更新 pending 标记 1.3.0 → 1.3.1", pend["from"] == "1.3.0" and pend["to"] == "1.3.1", pend)
+            check("更新 pending 标记 1.3.1 → 1.3.2", pend["from"] == "1.3.1" and pend["to"] == "1.3.2", pend)
             pg.screenshot(path=os.path.join(outdir, "config_modal_update_queued.png"))
 
             # ---- 开始备份（运行中锁定）：先关闭弹窗点立即备份，再打开弹窗查看 ----
