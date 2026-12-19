@@ -349,7 +349,7 @@ def main():
                   and pg.locator(".brand .logo img").get_attribute("src").startswith("data:image/png;base64,"),
                   pg.locator(".brand .logo img").get_attribute("src"))
             check("首页不显示目录映射区", not pg.locator("#mapList").is_visible()
-                  and not pg.locator("#btnSaveMaps").is_visible() and not pg.locator("#btnAddMap").is_visible())
+                  and not pg.locator("#btnSave").is_visible() and not pg.locator("#btnAddMap").is_visible())
             check("首页不显示定时与设置", not pg.locator("#cfgSchedule").is_visible()
                   and not pg.locator("#cfgSchedule label.switch").is_visible()
                   and not pg.locator("#setTime").is_visible() and not pg.locator("#btnSave").is_visible())
@@ -376,7 +376,10 @@ def main():
             check("配置弹窗标题", pg.locator("#cfgTitle").inner_text().strip() == "备份配置",
                   pg.locator("#cfgTitle").inner_text())
             check("弹窗内目录映射区可见", pg.locator("#cfgMaps").is_visible() and pg.locator("#mapList").is_visible()
-                  and pg.locator("#btnSaveMaps").is_visible() and pg.locator("#btnAddMap").is_visible())
+                  and pg.locator("#btnAddMap").is_visible())
+            check("配置弹窗只有一个保存按钮", pg.locator("#btnSaveMaps").count() == 0
+                  and pg.locator("#btnSave").is_visible() and pg.locator("#btnSave").inner_text().strip() == "保存",
+                  pg.locator("#btnSave").inner_text())
             check("弹窗内定时与设置区可见", pg.locator("#cfgSchedule").is_visible() and pg.locator("#cfgSchedule label.switch").is_visible()
                   and pg.locator("#setTime").is_visible() and pg.locator("#setTransfers").is_visible()
                   and pg.locator("#setWebhook").is_visible() and pg.locator("#btnSave").is_visible())
@@ -401,14 +404,14 @@ def main():
             print("  status0:", st0, "| status1:", st1)
             check("第 1 行状态显示待传", "待传" in st0 and "6" in st0, st0)
             check("第 2 行状态显示待传", "待传" in st1 and "6" in st1, st1)
-            check("初始保存按钮禁用", pg.locator("#btnSaveMaps").is_disabled())
+            check("初始保存按钮禁用", pg.locator("#btnSave").is_disabled())
 
             # ---- 添加映射 ----
             pg.click("#btnAddMap")
             check("添加后 3 行", rows.count() == 3, rows.count())
             r2 = rows.nth(2)
             check("新行状态为未保存", "未保存" in r2.locator(".map-status").inner_text())
-            check("修改后保存按钮可用", not pg.locator("#btnSaveMaps").is_disabled())
+            check("修改后保存按钮可用", not pg.locator("#btnSave").is_disabled())
 
             # ---- 本地目录选择弹窗 ----
             r2.locator('input[data-act="local"]').fill(tmp)
@@ -505,19 +508,19 @@ def main():
             pg.wait_for_timeout(200)
             check("停用后行加 off 类", "off" in (rows.nth(1).get_attribute("class") or ""))
             check("停用后状态为已停用", "已停用" in rows.nth(1).locator(".map-status").inner_text())
-            pg.click("#btnSaveMaps")
-            pg.wait_for_function("document.getElementById('mapSaveMsg').textContent.indexOf('已保存') >= 0")
+            pg.click("#btnSave")
+            pg.wait_for_function("document.getElementById('saveMsg').textContent.indexOf('已保存') >= 0")
             s = wait_api(lambda x: x["config"]["mappings"][1]["enabled"] is False, 10, desc="save disable")
             check("保存后服务端 enabled=false", s["config"]["mappings"][1]["enabled"] is False)
             pg.wait_for_timeout(600)
-            check("停用保存后保存按钮禁用", pg.locator("#btnSaveMaps").is_disabled())
+            check("停用保存后保存按钮禁用", pg.locator("#btnSave").is_disabled())
             check("停用映射状态显示已停用", "已停用" in rows.nth(1).locator(".map-status").inner_text(),
                   rows.nth(1).locator(".map-status").inner_text())
             s = api("/api/status")
             check("停用后 local 汇总仅 6 个文件", s["local"]["files"] == 6, s["local"])
             # 重新启用
             rows.nth(1).locator("label.switch").click()
-            pg.click("#btnSaveMaps")
+            pg.click("#btnSave")
             wait_api(lambda x: x["config"]["mappings"][1]["enabled"] is True, 10, desc="re-enable")
             wait_api(lambda x: x["local"]["files"] == 12, 15, desc="rescan 12")
             pg.wait_for_timeout(600)
@@ -634,7 +637,7 @@ def main():
             run_loc = rows.nth(0).locator('input[data-act="local"]')
             check("运行中输入锁定", run_loc.is_disabled())
             check("运行中删除按钮锁定", rows.nth(0).locator('button[data-act="del"]').is_disabled())
-            check("运行中保存映射禁用", pg.locator("#btnSaveMaps").is_disabled())
+            check("运行中保存按钮禁用", pg.locator("#btnSave").is_disabled())
             check("运行中不能添加映射", pg.locator("#btnAddMap").is_disabled())
             check("运行中提示文案", "运行中" in pg.locator("#mapsHint").inner_text(),
                   pg.locator("#mapsHint").inner_text())

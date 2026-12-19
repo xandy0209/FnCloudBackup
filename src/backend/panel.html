@@ -442,9 +442,7 @@
           <span class="sd" id="mapsHint">本地目录 → 云端目录，可添加多条；备份时按顺序逐条执行</span>
         </div>
         <div class="maps-head-actions">
-          <span id="mapSaveMsg" class="save-msg"></span>
-          <button id="btnSaveMaps" class="btn primary sm" disabled>保存映射</button>
-          <button id="btnAddMap" class="btn sm">＋ 添加映射</button>
+          <button id="btnAddMap" class="btn sm" type="button">＋ 添加映射</button>
         </div>
       </div>
       <div id="envHint" class="banner warn env-hint" hidden></div>
@@ -481,10 +479,6 @@
         <input type="password" id="setWebhook" class="input" placeholder="未设置（留空不修改）" autocomplete="off">
         <div class="sd" id="webhookHint">任务失败时发送提醒；留空表示不修改已保存的值</div>
       </div>
-      <div class="setting-actions">
-        <button id="btnSave" class="btn primary sm">保存设置</button>
-        <span id="saveMsg" class="save-msg"></span>
-      </div>
       </section>
       <section class="cfg-sec" id="cfgUpdate">
         <div class="card-head">
@@ -517,8 +511,10 @@
         </div>
       </section>
     </div>
-    <div class="modal-foot end">
+    <div class="modal-foot">
+      <div class="save-msg" id="saveMsg"></div>
       <div class="btns">
+        <button id="btnSave" class="btn primary sm" type="button" disabled>保存</button>
         <button id="cfgDone" class="btn sm" type="button">关闭</button>
       </div>
     </div>
@@ -873,7 +869,7 @@
     // 下次运行文本
     var sch = s.schedule || {};
     var nr = $("nextRunText");
-    if (!enabledCount) nr.textContent = "未配置备份映射 · 保存映射后生效";
+    if (!enabledCount) nr.textContent = "未配置备份映射 · 保存后生效";
     else if (!sch.enabled) nr.textContent = "已关闭 · 仅手动备份";
     else if (st === "paused") nr.textContent = "暂停中（继续备份后恢复）";
     else if (st === "running") nr.textContent = "本次结束后，下次 " + sch.time;
@@ -1073,7 +1069,7 @@
   var DIR_SVG = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none"><path d="M3.5 7.2a2 2 0 0 1 2-2h4.1l2 2.2h6.9a2 2 0 0 1 2 2v7.4a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7.2Z" fill="#dbe6ff" stroke="#5b7cfa" stroke-width="1.4" stroke-linejoin="round"/></svg>';
 
   function setMapMsg(text, cls, sticky){
-    var el = $("mapSaveMsg");
+    var el = $("saveMsg");
     if (state.mappingMsgTimer){ clearTimeout(state.mappingMsgTimer); state.mappingMsgTimer = null; }
     el.className = "save-msg" + (text ? " on" : "") + (cls ? " " + cls : "");
     el.textContent = text || "";
@@ -1088,7 +1084,8 @@
 
   function updateMapButtons(){
     var running = isRunNow(state.data && state.data.job);
-    $("btnSaveMaps").disabled = running || state.mapSaving || !state.mappingDirty;
+    var dirty = state.mappingDirty || state.settingsDirty || state.webhookTouched;
+    $("btnSave").disabled = state.mapSaving || !dirty || (running && state.mappingDirty);
     $("btnAddMap").disabled = running || state.mapSaving;
     if (running){
       $("mapsHint").textContent = "备份任务运行中：请先暂停或停止后再修改目录映射";
@@ -1101,7 +1098,7 @@
 
   function buildMapsHtml(draft, running){
     if (!draft.length){
-      return '<div class="map-empty">尚未配置备份映射。首次使用必须添加：点击右上角「＋ 添加映射」，选择本地目录与对应的云端目录，点击「保存映射」后即可生效。</div>';
+      return '<div class="map-empty">尚未配置备份映射。首次使用必须添加：点击右上角「＋ 添加映射」，选择本地目录与对应的云端目录，点击底部「保存」后即可生效。</div>';
     }
     var dis = running ? " disabled" : "";
     var html = "";
@@ -1128,7 +1125,7 @@
 
   function mapStatusInfo(d, mv, running){
     if (!d.enabled) return { text: "已停用（不参与备份）", dot: "" };
-    if (!mv || !d.id || !mv.id) return { text: "未保存 · 点击「保存映射」后生效", dot: "" };
+    if (!mv || !d.id || !mv.id) return { text: "未保存 · 点击底部「保存」后生效", dot: "" };
     var st = mv.status || "idle";
     if (st === "running"){
       var t = "备份中 " + Number(mv.percent || 0).toFixed(1) + "% · 已传 " + fmtInt(mv.done_files) + "/" + fmtInt(mv.initial_files) + " 个";
@@ -1254,38 +1251,6 @@
       var inp = rows[rows.length - 1].querySelector('input[data-act="local"]');
       if (inp) inp.focus();
     }
-  });
-
-  $("btnSaveMaps").addEventListener("click", function(){
-    if (state.mapSaving) return;
-    if (isRunNow(state.data && state.data.job)){
-      setMapMsg("备份任务运行中，请先暂停或停止", "err", true);
-      return;
-    }
-    var payload = state.draft.map(function(m){
-      return { id: m.id || "", local: String(m.local || "").trim(), remote: String(m.remote || "").trim(), enabled: m.enabled !== false };
-    });
-    state.mapSaving = true;
-    updateMapButtons();
-    $("btnSaveMaps").disabled = true;
-    api("api/settings", { mappings: payload }).then(function(r){
-      state.mapSaving = false;
-      if (!r || !r.ok){
-        setMapMsg((r && r.error) || "保存失败", "err", true);
-        updateMapButtons();
-        return;
-      }
-      state.mappingDirty = false;
-      state.mappingSig = "";
-      state.mapDomSig = "";
-      if (r.config && state.data) state.data.config = r.config;
-      setMapMsg("已保存", "", false);
-      refresh();
-    }).catch(function(e){
-      state.mapSaving = false;
-      setMapMsg("保存失败：" + e, "err", true);
-      updateMapButtons();
-    });
   });
 
   // ---------------- 配置弹窗 ----------------
@@ -1724,46 +1689,67 @@
 
   // ---------------- 设置保存 ----------------
   ["setEnabled", "setTime", "setTransfers", "setAutoUpdate"].forEach(function(id){
-    $(id).addEventListener("change", function(){ state.settingsDirty = true; });
-    $(id).addEventListener("input", function(){ state.settingsDirty = true; });
+    $(id).addEventListener("change", function(){ state.settingsDirty = true; updateMapButtons(); });
+    $(id).addEventListener("input", function(){ state.settingsDirty = true; updateMapButtons(); });
   });
-  $("setWebhook").addEventListener("input", function(){ state.webhookTouched = true; state.settingsDirty = true; });
+  $("setWebhook").addEventListener("input", function(){ state.webhookTouched = true; state.settingsDirty = true; updateMapButtons(); });
   $("btnClearHook").addEventListener("click", function(){
     $("setWebhook").value = "";
     state.webhookTouched = true;
     state.settingsDirty = true;
     $("setWebhook").placeholder = "保存后清除（留空不修改）";
+    updateMapButtons();
   });
   $("btnSave").addEventListener("click", function(){
-    var payload = {
-      schedule_enabled: $("setEnabled").checked,
-      schedule_time: $("setTime").value || "03:00",
-      transfers: Number($("setTransfers").value || 3),
-      auto_update: $("setAutoUpdate").checked
-    };
-    if (state.webhookTouched){
-      payload.notify_webhook = $("setWebhook").value.trim();
+    if (state.mapSaving) return;
+    var running = isRunNow(state.data && state.data.job);
+    var doMaps = state.mappingDirty;
+    var doSet = state.settingsDirty || state.webhookTouched;
+    if (!doMaps && !doSet) return;
+    if (doMaps && running){
+      setMapMsg("备份任务运行中，请先暂停或停止后再保存目录映射", "err", true);
+      return;
     }
-    var msg = $("saveMsg");
-    msg.className = "save-msg";
-    $("btnSave").disabled = true;
+    var payload = {};
+    if (doMaps){
+      payload.mappings = state.draft.map(function(m){
+        return { id: m.id || "", local: String(m.local || "").trim(), remote: String(m.remote || "").trim(), enabled: m.enabled !== false };
+      });
+    }
+    if (doSet || !doMaps){
+      payload.schedule_enabled = $("setEnabled").checked;
+      payload.schedule_time = $("setTime").value || "03:00";
+      payload.transfers = Number($("setTransfers").value || 3);
+      payload.auto_update = $("setAutoUpdate").checked;
+      if (state.webhookTouched){
+        payload.notify_webhook = $("setWebhook").value.trim();
+      }
+    }
+    state.mapSaving = true;
+    updateMapButtons();
     api("api/settings", payload).then(function(r){
-      $("btnSave").disabled = false;
+      state.mapSaving = false;
       if (!r || !r.ok){
-        msg.className = "save-msg on err";
-        msg.textContent = (r && r.error) || "保存失败";
+        setMapMsg((r && r.error) || "保存失败", "err", true);
+        updateMapButtons();
         return;
       }
-      state.settingsDirty = false;
-      state.webhookTouched = false;
-      msg.className = "save-msg on";
-      msg.textContent = "已保存";
-      setTimeout(function(){ msg.classList.remove("on"); }, 2200);
+      if (doMaps){
+        state.mappingDirty = false;
+        state.mappingSig = "";
+        state.mapDomSig = "";
+      }
+      if (doSet || !doMaps){
+        state.settingsDirty = false;
+        state.webhookTouched = false;
+      }
+      if (r.config && state.data) state.data.config = r.config;
+      setMapMsg("已保存", "", false);
       refresh();
     }).catch(function(e){
-      $("btnSave").disabled = false;
-      msg.className = "save-msg on err";
-      msg.textContent = "保存失败：" + e;
+      state.mapSaving = false;
+      setMapMsg("保存失败：" + e, "err", true);
+      updateMapButtons();
     });
   });
 
