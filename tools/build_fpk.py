@@ -88,12 +88,27 @@ SHELL_HTML = """<!doctype html>
   if (window.top === window.self){ location.replace(T); return; }
   load();
   var INJECT_ID = '__shell_actions____APPNAME__';
-  function findHeader(){
-    try { return window.top.document.querySelector('.trim-ui__app-layout--header'); }
-    catch(e){ return null; }
+  var injected = false;
+  var fallbackOn = false;
+  function topDoc(){
+    try { return window.top.document; } catch(e){ return null; }
   }
-  function buildActions(){
-    var d = window.top.document;
+  function findHeader(d){
+    if (!d) return null;
+    try {
+      return d.querySelector('.trim-ui__app-layout--header')
+          || d.querySelector('[class*="app-layout--header"]');
+    } catch(e){ return null; }
+  }
+  function findCtrlZone(hdr, titleEl){
+    for (var i = 0; i < hdr.children.length; i++){
+      var c = hdr.children[i];
+      if (c !== titleEl && c.querySelector && c.querySelector('svg')) return c;
+    }
+    // 兜底：标题栏结构变化时退而使用 header 最后一个子元素作为控制区
+    return hdr.lastElementChild || null;
+  }
+  function buildActions(d){
     var wrap = d.createElement('div');
     wrap.id = INJECT_ID;
     wrap.className = 'flex items-center shrink-0';
@@ -103,6 +118,7 @@ SHELL_HTML = """<!doctype html>
       b.className = 'flex h-full items-center shrink-0 cursor-pointer px-[10px]';
       b.setAttribute('title', title);
       b.setAttribute('role', 'button');
+      b.setAttribute('data-shell-btn', '1');
       b.innerHTML = '<span style="display:inline-flex;align-items:center;margin-right:4px;font-size:13px;line-height:1">' + ico + '</span>'
                   + '<span style="font-size:13px;line-height:1;white-space:nowrap">' + text + '</span>';
       b.addEventListener('click', function(e){ e.preventDefault(); e.stopPropagation(); onClick(); });
@@ -113,33 +129,79 @@ SHELL_HTML = """<!doctype html>
     return wrap;
   }
   function tryInject(){
-    var hdr = findHeader();
+    var d = topDoc();
+    if (!d) return false;
+    var hdr = findHeader(d);
     if (!hdr) return false;
-    var titleEl = hdr.querySelector('.trim-ui__app-layout--header-title');
-    var ctrlZone = null;
-    for (var i = 0; i < hdr.children.length; i++){
-      var c = hdr.children[i];
-      if (c !== titleEl && c.querySelector('svg')){ ctrlZone = c; break; }
-    }
+    var titleEl = hdr.querySelector('.trim-ui__app-layout--header-title')
+               || hdr.querySelector('[class*="header-title"]');
+    var ctrlZone = findCtrlZone(hdr, titleEl);
     if (!ctrlZone) return false;
-    var old = window.top.document.getElementById(INJECT_ID);
-    if (old && old.parentNode === ctrlZone) return true;
-    if (old) old.parentNode.removeChild(old);
-    ctrlZone.insertBefore(buildActions(), ctrlZone.firstChild);
+    var old = d.getElementById(INJECT_ID);
+    if (old && old.parentNode === ctrlZone && old.getAttribute('data-shell-ready') === '1') return true;
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    var wrap = buildActions(d);
+    wrap.setAttribute('data-shell-ready', '1');
+    ctrlZone.insertBefore(wrap, ctrlZone.firstChild);
     return true;
   }
-  var tries = 0;
-  function tick(){
-    tries++;
-    if (tryInject()){ bar.classList.remove('fallback'); return; }
-    if (tries < 40){ setTimeout(tick, 150); }
-    else {
+  function setFallback(on){
+    if (on === fallbackOn) return;
+    fallbackOn = on;
+    if (on){
       bar.classList.add('fallback');
       fw.style.top = '36px';
       fw.style.height = 'calc(100% - 36px)';
+    } else {
+      bar.classList.remove('fallback');
+      fw.style.top = '0';
+      fw.style.height = '100%';
     }
   }
-  setTimeout(tick, 30);
+  function ensure(){
+    var ok = false;
+    try { ok = tryInject(); } catch(e){ ok = false; }
+    if (ok){
+      injected = true;
+      setFallback(false);
+    }
+    return ok;
+  }
+  function cleanup(){
+    var d = topDoc();
+    if (!d) return;
+    var old = d.getElementById(INJECT_ID);
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+  }
+  // 1) 首屏快速重试：桌面壳标题栏可能晚于承载页就绪
+  var tries = 0;
+  function boot(){
+    tries++;
+    if (ensure()) return;
+    if (tries < 40){ setTimeout(boot, 150); return; }
+    if (!injected) setFallback(true);
+  }
+  setTimeout(boot, 30);
+  // 2) 常驻守护：标题栏后续插入/重建（首次打开窗口、桌面刷新、切换应用）时自动补回按钮
+  setInterval(function(){
+    if (ensure()) return;
+    if (!injected) setFallback(true);
+  }, 800);
+  // 3) 监听桌面壳 DOM 变化，及时重新注入
+  var moTimer = null;
+  function onDomChange(){
+    if (moTimer) return;
+    moTimer = setTimeout(function(){ moTimer = null; ensure(); }, 200);
+  }
+  try {
+    var d0 = topDoc();
+    var root = d0 && (d0.body || d0.documentElement);
+    if (root && window.MutationObserver){
+      new MutationObserver(onDomChange).observe(root, { childList: true, subtree: true });
+    }
+  } catch(e){}
+  window.addEventListener('pagehide', cleanup);
+  window.addEventListener('beforeunload', cleanup);
   btnReload.addEventListener('click', function(e){ e.preventDefault(); load(); });
 })();
 </script>
