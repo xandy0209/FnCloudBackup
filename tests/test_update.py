@@ -27,17 +27,17 @@ PORT = 18890
 BASE = "http://127.0.0.1:%d" % PORT
 MOCK_PORT = 18991
 
-APP_VERSION = "1.2.1"
-NEXT_VERSION = "1.2.2"
-AUTO_VERSION = "1.2.3"
+APP_VERSION = "1.2.2"
+NEXT_VERSION = "1.2.3"
+AUTO_VERSION = "1.2.4"
 CENTER_FP = "fakefp0123456789abcdef"
 CENTER_TASK_ID = "1797000000000000000-fnphoto-backup"
 CENTER_DL_ID = "file_1797000000000000001"
 
 STATE = {
     "mode": "ok",          # ok | notfound | nofpk
-    "tag": "v1.2.1",
-    "fpk_name": "fnphoto-backup-1.2.1.fpk",
+    "tag": "v1.2.2",
+    "fpk_name": "fnphoto-backup-1.2.2.fpk",
     "payload": b"",
     "sha_text": "",
     "api_hit": 0,

@@ -2,6 +2,16 @@
 
 飞牛 fnOS 上的本地目录 → 云端增量备份应用：通过 OpenList（WebDAV）把 NAS 上的照片、文档等目录每天自动备份到云端，并提供一个网页控制面板实时查看进度、速度与历史记录。
 
+## 环境要求
+
+安装与使用前请确认：
+
+1. **OpenList（或其它 rclone 支持的存储）**：需在 NAS 上安装并运行 OpenList（Docker 容器或应用中心安装），并在 OpenList 中添加至少一个存储（如天翼云盘、WebDAV 等）。如果你使用其它 rclone 支持的存储（S3、WebDAV 等），需要自行准备 rclone remote 配置。
+2. **rclone remote 配置**：数据目录 `/vol1/1000/dockers/rclone-photo-backup/rclone.conf` 中需配置好对应 remote（OpenList 场景默认 remote 名为 `openlist`，类型为 WebDAV，指向 OpenList 服务）。
+3. **首次配置目录映射**：软件默认不预置任何备份目录映射，首次使用必须打开控制面板「配置」添加「本地目录 → 云端目录」映射并保存；未配置映射前不会执行备份，也不会触发定时任务。
+4. **环境自检提示**：控制面板会自动检测 OpenList 是否安装、是否运行以及是否已配置存储——未安装 OpenList、OpenList 未运行、已安装但尚未配置存储时都会在首页与配置弹窗给出对应提示。
+5. **安装界面说明**：FPK 安装向导（`wizard/install`）会明确列出上述环境要求，需勾选确认后才能继续安装。
+
 ## 功能特性
 
 - **多条目录映射**：可配置多组「本地目录 → 云端目录」，逐条启用/停用，备份时按顺序执行。
@@ -18,7 +28,7 @@
 从 [Releases](https://github.com/xandy0209/CloudBackup/releases) 下载最新的 `fnphoto-backup-<版本>.fpk`，在 fnOS 应用中心选择「手动安装」安装；或在 NAS 宿主机上执行：
 
 ```bash
-/usr/trim/bin/appcenter-cli install-fpk /path/to/fnphoto-backup-1.2.1.fpk
+/usr/trim/bin/appcenter-cli install-fpk /path/to/fnphoto-backup-1.2.2.fpk
 ```
 
 应用数据保存在 `/vol1/1000/dockers/rclone-photo-backup`（可在启动参数 `--data-dir` 中修改）：
@@ -27,7 +37,7 @@
 | --- | --- |
 | `app-config.json` | 应用配置（目录映射、定时、并发、Webhook、自动更新开关等） |
 | `pb.db` | SQLite 数据库（已同步清单、备份记录、速率采样） |
-| `rclone.conf` | 云端 remote 配置（OpenList WebDAV） |
+| `rclone.conf` | 云端 remote 配置（OpenList WebDAV 或其他 rclone 支持的存储），需用户自行准备 |
 | `logs/` | 运行日志 |
 | `updates/` | 自动更新下载的安装包与安装日志 |
 | `update-state.json` | 最近检查/安装记录 |
@@ -40,7 +50,7 @@
 - 顶部：状态胶囊、`立即备份` / `暂停` / `停止`、`配置`。
 - 首页：传输概览、上传速度趋势、正在传输、最近备份记录、运行日志。
 - `配置` 弹窗内分三个区域，各自独立保存：
-  1. **备份目录映射**：添加/删除/启用映射，配置本地目录与云端目录。
+  1. **备份目录映射**：首次使用默认为空，需添加/保存映射后才能开始备份；支持添加/删除/启用多条映射，配置本地目录与云端目录。
   2. **定时与设置**：每日定时开关与时间、并发传输数、失败通知 Webhook。
   3. **软件更新**：自动更新开关、当前版本、`检查更新`、新版本说明、`立即更新`、上次检查/安装结果。
 
@@ -76,6 +86,10 @@
 | `PB_UPDATE_RESTART_WAIT` | `30` | 升级任务提交后等待应用被重启的时间（秒） |
 | `PB_UPDATE_RPC_TIMEOUT` | `15` | 单次应用中心 RPC 请求超时（秒） |
 | `PB_UPDATE_PREPARE_TIMEOUT` | `180` | 应用中心解包本地 `.fpk` 的等待超时（秒） |
+| `PB_OPENLIST_HTTP_PORT` | `5244` | 检测 OpenList 服务时探测的本机端口 |
+| `PB_ENV_CHECK_SECS` | `10` | OpenList 环境自检结果缓存时间（秒） |
+| `PB_SCHEDULER_TICK_SECS` | `10` | 定时任务检查间隔（秒） |
+| `PB_DOCKER_BIN` | 自动查找 `docker` | 指定 docker 可执行文件路径（测试/自定义环境） |
 
 ## 开发与测试
 
@@ -86,6 +100,7 @@ python3 tests/test_backend.py    # 后端端到端（mock rclone）
 python3 tests/test_misc.py       # 定时/暂停/优雅退出
 python3 tests/test_mappings.py   # 多目录映射
 python3 tests/test_update.py     # 自动更新（mock GitHub + 假 fnOS 应用中心 RPC）
+python3 tests/test_env.py        # 默认空映射、环境自检（假 docker / OpenList）与调度保护
 python3 tests/visual_maps.py     # UI 端到端（Playwright）
 ```
 
@@ -97,6 +112,7 @@ src/backend/panel.html      控制面板单页
 src/ui/gw_proxy.py          面板反向代理
 src/cmd/                    应用生命周期脚本（main/install/upgrade/...）
 src/config/                 权限与资源配置
+src/wizard/                 安装向导（install：环境要求与使用说明）
 tools/build_fpk.py          fpk 打包脚本
 tests/                      自动化测试
 ```

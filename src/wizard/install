@@ -1,0 +1,28 @@
+[
+  {
+    "stepTitle": "环境要求与使用说明",
+    "items": [
+      {
+        "type": "tips",
+        "helpText": "安装前请确认以下环境要求：\n\n1. 云端存储：需要在 NAS 上安装并运行 OpenList（Docker 容器或应用中心安装），并在 OpenList 中添加至少一个存储（如天翼云盘、WebDAV 等）；也可使用其它 rclone 支持的存储（S3、WebDAV 等），但需要自行准备 rclone remote 配置。\n\n2. rclone 配置：数据目录 /vol1/1000/dockers/rclone-photo-backup/rclone.conf 中需配置好对应存储的 remote（OpenList 场景默认 remote 名为 openlist，类型为 WebDAV，指向 OpenList 服务）。\n\n3. 首次配置：本软件默认不预置任何备份目录映射。安装完成后，请打开「Fn资料云备份」控制面板，点击「配置」添加「本地目录 → 云端目录」映射并保存；未配置映射前不会执行备份。\n\n4. 环境自检：控制面板会自动检测 OpenList 是否安装、是否运行以及是否已配置存储，并在未满足要求时给出提示。\n\n5. 本地目录：请确保要备份的本地目录存在且 NAS 对其有读取权限；备份采用增量上传，不会删除云端已有文件。"
+      },
+      {
+        "type": "checkbox",
+        "field": "wizard_env_ack",
+        "label": "我已阅读并了解上述环境要求",
+        "options": [
+          {
+            "label": "我已了解",
+            "value": "agree"
+          }
+        ],
+        "rules": [
+          {
+            "required": true,
+            "message": "请先勾选确认已了解环境要求后再继续安装"
+          }
+        ]
+      }
+    ]
+  }
+]

@@ -11,7 +11,9 @@ import json
 import os
 import shutil
 import signal
+import socket
 import socketserver
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -30,6 +32,53 @@ BASE = "http://127.0.0.1:%d" % PORT
 UP_PORT = 18993
 UP_PAYLOAD = os.urandom(4096)
 UP_STATE = {"api_hit": 0}
+
+FAKE_DOCKER = r'''#!/usr/bin/env python3
+import json, os, sys
+state_path = os.environ["FAKE_DOCKER_STATE"]
+try:
+    st = json.load(open(state_path, encoding="utf-8"))
+except Exception:
+    st = {"mode": "not_installed"}
+mode = st.get("mode", "not_installed")
+data_dir = st.get("data_dir", "")
+args = sys.argv[1:]
+if args and args[0] == "ps":
+    if mode == "not_installed":
+        sys.exit(0)
+    if mode == "not_running":
+        print("openlist|openlistteam/openlist:latest|exited")
+    else:
+        print("openlist|openlistteam/openlist:latest|running")
+    sys.exit(0)
+if args and args[0] == "inspect":
+    if args[-1] not in ("openlist", "fnstyle-dk-openlist"):
+        sys.exit(1)
+    running = mode not in ("not_running", "not_installed")
+    print(json.dumps([{
+        "State": {"Running": running},
+        "Config": {"Image": "openlistteam/openlist:latest"},
+        "Mounts": [{"Type": "bind", "Source": data_dir, "Destination": "/opt/openlist/data"}],
+        "NetworkSettings": {"Ports": {}},
+    }]))
+    sys.exit(0)
+sys.exit(0)
+'''
+
+
+def set_docker_state(state_file, mode, data_dir=""):
+    with open(state_file, "w", encoding="utf-8") as f:
+        json.dump({"mode": mode, "data_dir": data_dir}, f)
+
+
+def set_openlist_storages(db_path, n):
+    con = sqlite3.connect(db_path)
+    con.execute("CREATE TABLE IF NOT EXISTS x_storages (id INTEGER PRIMARY KEY, mount_path TEXT, driver TEXT)")
+    con.execute("DELETE FROM x_storages")
+    for i in range(n):
+        con.execute("INSERT INTO x_storages(mount_path, driver) VALUES(?, ?)", ("/st%d" % i, "WebDav"))
+    con.commit()
+    con.close()
 
 
 class MockUpdateGH(BaseHTTPRequestHandler):
@@ -211,6 +260,19 @@ def main():
     shutil.copy(MOCK, os.path.join(data, "rclone"))
     os.chmod(os.path.join(data, "rclone"), 0o755)
     open(os.path.join(data, "rclone.conf"), "w").write("[openlist]\ntype = webdav\n")
+    ol_dir = os.path.join(tmp, "openlist-data")
+    os.makedirs(ol_dir, exist_ok=True)
+    ol_db = os.path.join(ol_dir, "data.db")
+    set_openlist_storages(ol_db, 1)
+    fake_docker = os.path.join(tmp, "fake-docker")
+    open(fake_docker, "w", encoding="utf-8").write(FAKE_DOCKER)
+    os.chmod(fake_docker, 0o755)
+    docker_state = os.path.join(tmp, "docker-state.json")
+    set_docker_state(docker_state, "ok", ol_dir)
+    sck = socket.socket()
+    sck.bind(("127.0.0.1", 0))
+    closed_port = sck.getsockname()[1]
+    sck.close()
     center_sock = os.path.join(tmp, "appcenter.sock")
     center_srv = VisAppCenter(center_sock, VisCenterHandler)
     threading.Thread(target=center_srv.serve_forever, daemon=True).start()
@@ -242,6 +304,10 @@ def main():
     env["PB_APPCENTER_SOCK"] = center_sock
     env["PB_UPDATE_RESTART_WAIT"] = "0.4"
     env["PB_UPDATE_TICK_SECS"] = "0.2"
+    env["PB_DOCKER_BIN"] = fake_docker
+    env["FAKE_DOCKER_STATE"] = docker_state
+    env["PB_OPENLIST_HTTP_PORT"] = str(closed_port)
+    env["PB_ENV_CHECK_SECS"] = "0.2"
     proc = subprocess.Popen([sys.executable, SERVER, "--data-dir", data, "--port", str(PORT),
                              "--rc-port", str(PORT + 1), "--panel", PANEL], env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -284,6 +350,10 @@ def main():
                   pg.locator("#footSource").inner_text())
             check("footer 显示 2 个云端目录", "2 个云端目录" in pg.locator("#footer").inner_text(),
                   pg.locator("#footer").inner_text())
+            check("footer 描述为增量上传说明", "仅上传新增或变更的文件，不删除云端已有文件" in pg.locator("#footer").inner_text()
+                  and "rclone copy --size-only" not in pg.locator("#footer").inner_text(), pg.locator("#footer").inner_text())
+            check("OpenList 环境正常时不显示环境横幅", pg.evaluate("document.getElementById('envBanner').hidden === true"))
+            check("配置弹窗环境提示默认隐藏", pg.evaluate("document.getElementById('envHint').hidden === true"))
             pg.screenshot(path=os.path.join(outdir, "home_no_cfg.png"), full_page=True)
 
             # ---- 点击配置按钮弹出配置弹窗 ----
@@ -300,7 +370,7 @@ def main():
             check("弹窗内软件更新区可见", pg.locator("#cfgUpdate").is_visible() and pg.locator("#cfgUpdate label.switch").is_visible()
                   and pg.locator("#btnCheckUpdate").is_visible() and pg.locator("#updTitle").is_visible()
                   and not pg.locator("#btnInstallUpdate").is_visible() and not pg.locator("#cfgUpdate").evaluate("e => e.closest('.cfg-body').scrollWidth > e.closest('.cfg-body').clientWidth + 1"))
-            check("更新区显示当前版本与仓库", "当前版本 v1.2.1" in pg.locator("#updVersion").inner_text()
+            check("更新区显示当前版本与仓库", "当前版本 v1.2.2" in pg.locator("#updVersion").inner_text()
                   and "xandy0209/CloudBackup" in pg.locator("#updVersion").inner_text(), pg.locator("#updVersion").inner_text())
             check("更新区初始状态尚未检查", pg.locator("#updTitle").inner_text().strip() == "尚未检查更新",
                   pg.locator("#updTitle").inner_text())
@@ -528,7 +598,7 @@ def main():
             exp_sha = hashlib.sha256(UP_PAYLOAD).hexdigest()
             check("更新安装包 sha256 校验一致", VIS_CENTER.get("fpk_sha") == exp_sha, VIS_CENTER.get("fpk_sha"))
             pend = json.load(open(os.path.join(data, "update-pending.json"), encoding="utf-8"))
-            check("更新 pending 标记 1.2.1 → 1.3.0", pend["from"] == "1.2.1" and pend["to"] == "1.3.0", pend)
+            check("更新 pending 标记 1.2.2 → 1.3.0", pend["from"] == "1.2.2" and pend["to"] == "1.3.0", pend)
             pg.screenshot(path=os.path.join(outdir, "config_modal_update_queued.png"))
 
             # ---- 开始备份（运行中锁定）：先关闭弹窗点立即备份，再打开弹窗查看 ----
@@ -627,6 +697,16 @@ def main():
             check("远端 B 收到文件", os.path.isfile(os.path.join(base, "189", "其他", "2025", "VID_00.mp4")))
             pg.wait_for_timeout(400)
             pg.screenshot(path=os.path.join(outdir, "maps_done.png"))
+            size_ok = pg.evaluate("""() => {
+                const rows = [...document.querySelectorAll('#runs .run:not(.head)')];
+                if (!rows.length) return false;
+                return rows.every(r => {
+                    const cells = r.querySelectorAll('.col-hide');
+                    const el = cells[cells.length - 1];
+                    return !!el && el.scrollWidth <= el.clientWidth + 1 && !!el.getAttribute('title');
+                });
+            }""")
+            check("最近备份记录大小列完整显示（不截断）", size_ok)
 
             # ---- 四档宽度：配置弹窗内无横向溢出 ----
             for w in (1440, 980, 760, 420):
@@ -667,6 +747,61 @@ def main():
                 check("首页宽度 %d 无横向溢出" % w, sw <= iw + 1, "scrollWidth=%s innerWidth=%s" % (sw, iw))
                 if w == 760:
                     pg.screenshot(path=os.path.join(outdir, "home_760.png"), full_page=True)
+
+            # ---- 环境自检提示：未安装 / 未配置存储 / 恢复 ----
+            set_docker_state(docker_state, "not_installed", ol_dir)
+            wait_ui(lambda: pg.locator("#envBanner").is_visible()
+                    and "未检测到 OpenList" in pg.locator("#envBanner").inner_text(),
+                    12, 0.4, "env not_installed banner")
+            check("未安装 OpenList 时首页给出提示", "未检测到 OpenList" in pg.locator("#envBanner").inner_text(),
+                  pg.locator("#envBanner").inner_text())
+            pg.click("#btnConfig")
+            pg.wait_for_selector("#cfgMask:not([hidden])")
+            wait_ui(lambda: pg.locator("#envHint").is_visible()
+                    and "未检测到 OpenList" in pg.locator("#envHint").inner_text(),
+                    6, 0.25, "envHint not_installed")
+            check("配置弹窗给出未安装 OpenList 提示", "未检测到 OpenList" in pg.locator("#envHint").inner_text())
+            pg.keyboard.press("Escape")
+            pg.wait_for_timeout(250)
+
+            set_openlist_storages(ol_db, 0)
+            set_docker_state(docker_state, "ok", ol_dir)
+            wait_ui(lambda: pg.locator("#envBanner").is_visible()
+                    and "尚未配置存储" in pg.locator("#envBanner").inner_text(),
+                    12, 0.4, "env no_storage banner")
+            check("OpenList 未配置存储时首页给出提示", "尚未配置存储" in pg.locator("#envBanner").inner_text(),
+                  pg.locator("#envBanner").inner_text())
+
+            set_openlist_storages(ol_db, 1)
+            wait_ui(lambda: pg.evaluate("document.getElementById('envBanner').hidden === true"),
+                    12, 0.4, "env ok banner hidden")
+            check("OpenList 恢复后环境提示消失", pg.evaluate("document.getElementById('envBanner').hidden === true"))
+
+            # ---- 清空映射：首页引导配置 ----
+            r = api("/api/settings", {"mappings": []})
+            check("可通过设置清空映射", r.get("ok") is True and r.get("config", {}).get("mappings") == [], r)
+            wait_ui(lambda: pg.locator("#banner").is_visible()
+                    and "尚未配置备份目录映射" in pg.locator("#banner").inner_text(),
+                    10, 0.3, "empty mappings banner")
+            check("空映射首页提示首次必须配置", "首次使用必须先添加" in pg.locator("#banner").inner_text(),
+                  pg.locator("#banner").inner_text())
+            check("空映射时立即备份按钮禁用", pg.locator("#btnStart").is_disabled())
+            check("空映射底部文案", "尚未配置备份目标" in pg.locator("#footer").inner_text()
+                  and "尚未配置备份映射" in pg.locator("#footSource").inner_text(),
+                  pg.locator("#footer").inner_text() + " / " + pg.locator("#footSource").inner_text())
+            pg.click("#btnConfig")
+            pg.wait_for_selector("#cfgMask:not([hidden])")
+            pg.wait_for_timeout(350)
+            check("配置弹窗空映射引导", "首次使用必须添加" in pg.locator("#mapList .map-empty").inner_text(),
+                  pg.locator("#mapList .map-empty").inner_text())
+            check("空映射时配置提示更新", "尚未配置备份映射" in pg.locator("#mapsHint").inner_text(),
+                  pg.locator("#mapsHint").inner_text())
+            check("空映射时定时说明更新", "未配置备份映射" in pg.locator("#nextRunText").inner_text(),
+                  pg.locator("#nextRunText").inner_text())
+            pg.screenshot(path=os.path.join(outdir, "config_empty_maps.png"))
+            pg.keyboard.press("Escape")
+            pg.wait_for_timeout(250)
+            pg.screenshot(path=os.path.join(outdir, "home_empty_maps.png"), full_page=True)
 
             check("无 console/page 报错", len(errs) == 0, errs[:5])
             b.close()

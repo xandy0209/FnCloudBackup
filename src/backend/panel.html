@@ -82,6 +82,9 @@
   .banner.danger{background:rgba(229,72,77,.08);color:#a52a2e;border:1px solid rgba(229,72,77,.22)}
   .banner b{font-weight:650}
   .banner[hidden]{display:none!important}
+  .banner .banner-btn{height:28px;padding:0 12px;margin-left:6px;font-size:12.5px;flex:0 0 auto;align-self:center}
+  .banner .banner-text{flex:1 1 auto;min-width:0}
+  .banner.env-hint{margin:0 0 10px;padding:9px 12px;border-radius:10px;font-size:12.5px;display:block}
 
   /* ---------- 概览 ---------- */
   .overview{margin-top:14px}
@@ -179,7 +182,7 @@
 
   /* ---------- 记录 ---------- */
   .runs{display:flex;flex-direction:column}
-  .run{display:grid;grid-template-columns:1.35fr .75fr .8fr 1fr .85fr;gap:10px;align-items:center;padding:9px 2px;border-top:1px solid var(--line2);font-size:12.5px}
+  .run{display:grid;grid-template-columns:1.02fr .95fr .68fr .66fr 1.35fr;gap:10px;align-items:center;padding:9px 2px;border-top:1px solid var(--line2);font-size:12.5px}
   .run.head{border-top:0;padding-top:0;color:var(--muted);font-size:11.5px;font-weight:600;letter-spacing:.2px}
   .run > div{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .run .num{font-variant-numeric:tabular-nums}
@@ -329,6 +332,7 @@
   </header>
 
   <div id="banner" class="banner" hidden></div>
+  <div id="envBanner" class="banner warn" hidden></div>
 
   <section class="card overview">
     <div class="ov-head">
@@ -429,6 +433,7 @@
           <button id="btnAddMap" class="btn sm">＋ 添加映射</button>
         </div>
       </div>
+      <div id="envHint" class="banner warn env-hint" hidden></div>
       <div id="mapList" class="map-list"></div>
       </section>
       <section class="cfg-sec" id="cfgSchedule">
@@ -647,12 +652,38 @@
   var TRIGGER_TXT = { manual: "手动", schedule: "定时" };
   var RUN_TXT = { done: "成功", failed: "失败", paused: "已暂停", stopped: "已停止", interrupted: "已中断", running: "进行中" };
 
-  function setBanner(kind, html){
-    var b = $("banner");
+  function setElBanner(id, kind, html){
+    var b = $(id);
+    if (!b) return;
     if (!html){ b.hidden = true; b.innerHTML = ""; return; }
-    b.className = "banner " + kind;
+    b.className = "banner " + kind + (id === "envHint" ? " env-hint" : "");
     b.innerHTML = html;
     b.hidden = false;
+  }
+  function setBanner(kind, html){ setElBanner("banner", kind, html); }
+
+  function envBannerHtml(ol){
+    if (!ol) return "";
+    var st = ol.state || "";
+    if (st === "not_installed"){
+      return "<b>未检测到 OpenList：</b>本软件通过 OpenList（WebDAV）把资料备份到网盘。请在 fnOS 中安装并运行 OpenList，添加存储（如天翼云盘、WebDAV 等）并在 rclone.conf 中配置对应的 WebDAV remote；若你使用其他 rclone 支持的存储（S3、WebDAV 等），可忽略此提示。";
+    }
+    if (st === "not_running"){
+      return "<b>OpenList 未运行：</b>已检测到 OpenList" + (ol.container ? "（" + esc(ol.container) + "）" : "") + "但当前未启动，请先启动 OpenList 后再配置云端目录。";
+    }
+    if (st === "no_storage"){
+      return "<b>OpenList 尚未配置存储：</b>已检测到 OpenList 正在运行，但其中没有任何存储。请打开 OpenList 管理页面添加存储（如天翼云盘、WebDAV 等），并在 rclone.conf 中配置对应的 WebDAV remote。";
+    }
+    return "";
+  }
+  function renderEnv(env){
+    var html = envBannerHtml(env && env.openlist);
+    setElBanner("envBanner", "warn", html);
+    var eh = $("envHint");
+    if (eh){
+      if (html){ eh.className = "banner warn env-hint"; eh.innerHTML = html; eh.hidden = false; }
+      else { eh.hidden = true; eh.innerHTML = ""; }
+    }
   }
 
   function render(s){
@@ -671,8 +702,15 @@
     $("btnPause").hidden = (st !== "running");
     $("btnStop").hidden = (st === "idle");
     ["btnStart","btnPause","btnStop"].forEach(function(id){ $(id).disabled = state.busy; });
-
     var mapsView = s.mappings || [];
+    var enabledCount = 0;
+    for (var ec = 0; ec < mapsView.length; ec++){ if (mapsView[ec].enabled) enabledCount++; }
+    if (!enabledCount && st !== "paused"){
+      $("btnStart").disabled = true;
+      $("btnStart").title = "请先在「配置」中添加并保存备份目录映射";
+    } else {
+      $("btnStart").title = "";
+    }
     var missingDirs = [];
     for (var mi = 0; mi < mapsView.length; mi++){
       if (mapsView[mi].enabled && !mapsView[mi].exists) missingDirs.push(mapsView[mi].local);
@@ -692,7 +730,9 @@
     }
 
     // 横幅
-    if (missingDirs.length){
+    if (!enabledCount && st !== "running"){
+      setBanner("warn", "<span class=\"banner-text\"><b>尚未配置备份目录映射：</b>首次使用必须先添加本地目录与云端目录的映射并保存，才能开始备份。</span><button class=\"btn sm banner-btn\" type=\"button\" data-act=\"open-config\">打开配置</button>");
+    } else if (missingDirs.length){
       setBanner("danger", "<b>本地目录不存在：</b>" + esc(missingDirs.join("、")) + "，请检查磁盘/挂载或调整映射后再试。");
     } else if (s.legacy && s.legacy.available && s.legacy.running && st !== "running"){
       setBanner("warn", "<b>检测到旧备份容器 " + esc(s.legacy.name) + " 仍在运行。</b>点击「立即备份」后，本应用会自动停止它并取消其开机自启，由本应用接管后续备份。");
@@ -736,7 +776,7 @@
     $("vRemFiles").textContent = fmtInt(remFiles);
     $("vRemFilesNote").textContent = isRun ? ("本次共 " + fmtInt(job.initial_files) + " 个，已完成 " + fmtInt(job.done_files)) : "相对上次成功备份的增量";
     $("vRemBytes").textContent = fmtBytes(remBytes);
-    $("vRemBytesNote").textContent = isRun ? ("本次共 " + fmtBytes(job.initial_bytes)) : "按 --size-only 比对";
+    $("vRemBytesNote").textContent = isRun ? ("本次共 " + fmtBytes(job.initial_bytes)) : "按文件大小比对";
     $("vSpeed").textContent = isRun ? fmtSpeed(speed) : "—";
     $("vEta").textContent = isRun ? (remFiles === 0 ? "即将完成" : (eta === null || eta === undefined ? "估算中…" : "预计剩余 " + fmtDur(eta))) : "开始备份后实时更新";
 
@@ -752,7 +792,7 @@
     } else if (enabledMaps.length === 1){
       srcTxt = "源目录 " + esc(enabledMaps[0].local) + " · " + fmtInt(local.files) + " 个文件 · " + fmtBytes(local.bytes);
     } else {
-      srcTxt = "未启用任何备份映射";
+      srcTxt = "尚未配置备份映射";
     }
     if (local.scan_ts) srcTxt += "（扫描于 " + fmtHM(local.scan_ts) + "）";
     $("footSource").innerHTML = srcTxt;
@@ -795,6 +835,9 @@
     // 目录映射
     renderMaps(s);
 
+    // 环境自检提示
+    renderEnv(s.env);
+
     // 软件更新
     renderUpdate(s.update || {});
 
@@ -816,7 +859,8 @@
     // 下次运行文本
     var sch = s.schedule || {};
     var nr = $("nextRunText");
-    if (!sch.enabled) nr.textContent = "已关闭 · 仅手动备份";
+    if (!enabledCount) nr.textContent = "未配置备份映射 · 保存映射后生效";
+    else if (!sch.enabled) nr.textContent = "已关闭 · 仅手动备份";
     else if (st === "paused") nr.textContent = "暂停中（继续备份后恢复）";
     else if (st === "running") nr.textContent = "本次结束后，下次 " + sch.time;
     else {
@@ -827,13 +871,13 @@
     }
     var footTxt;
     if (enabledMaps.length > 1){
-      footTxt = "目标 " + enabledMaps.length + " 个云端目录";
+      footTxt = "备份目标 " + enabledMaps.length + " 个云端目录";
     } else if (enabledMaps.length === 1){
-      footTxt = "目标 " + enabledMaps[0].remote;
+      footTxt = "备份目标 " + enabledMaps[0].remote;
     } else {
-      footTxt = "未配置启用的云端目录";
+      footTxt = "尚未配置备份目标";
     }
-    $("footer").textContent = footTxt + " · rclone copy --size-only（只增不删）· v" + (s.version || "");
+    $("footer").textContent = footTxt + " · 仅上传新增或变更的文件，不删除云端已有文件 · v" + (s.version || "");
   }
 
   function renderUpdate(u){
@@ -961,7 +1005,7 @@
         '<div>' + trigTxt + '</div>' +
         '<div><span class="rs ' + esc(r.status) + '">' + esc(RUN_TXT[r.status] || r.status) + '</span></div>' +
         '<div class="num col-hide">' + fmtInt(r.files_done) + ' 个</div>' +
-        '<div class="num col-hide">' + sizeTxt + '</div>' +
+        '<div class="num col-hide" title="' + esc(sizeTxt) + '">' + sizeTxt + '</div>' +
         '</div>';
     }
     el.innerHTML = html;
@@ -988,14 +1032,18 @@
     var running = isRunNow(state.data && state.data.job);
     $("btnSaveMaps").disabled = running || state.mapSaving || !state.mappingDirty;
     $("btnAddMap").disabled = running || state.mapSaving;
-    $("mapsHint").textContent = running
-      ? "备份任务运行中：请先暂停或停止后再修改目录映射"
-      : "本地目录 → 云端目录，可添加多条；备份时按顺序逐条执行";
+    if (running){
+      $("mapsHint").textContent = "备份任务运行中：请先暂停或停止后再修改目录映射";
+    } else if (!state.draft.length){
+      $("mapsHint").textContent = "尚未配置备份映射：首次使用请点击「＋ 添加映射」并保存";
+    } else {
+      $("mapsHint").textContent = "本地目录 → 云端目录，可添加多条；备份时按顺序逐条执行";
+    }
   }
 
   function buildMapsHtml(draft, running){
     if (!draft.length){
-      return '<div class="map-empty">尚未配置备份映射。点击右上角「＋ 添加映射」，选择本地目录与对应的云端目录，保存后即可生效。</div>';
+      return '<div class="map-empty">尚未配置备份映射。首次使用必须添加：点击右上角「＋ 添加映射」，选择本地目录与对应的云端目录，点击「保存映射」后即可生效。</div>';
     }
     var dis = running ? " disabled" : "";
     var html = "";
@@ -1193,6 +1241,10 @@
     $("cfgMask").hidden = true;
   }
   $("btnConfig").addEventListener("click", openConfig);
+  $("banner").addEventListener("click", function(ev){
+    var b = ev.target.closest('[data-act="open-config"]');
+    if (b) openConfig();
+  });
   $("cfgClose").addEventListener("click", closeConfig);
   $("cfgDone").addEventListener("click", closeConfig);
   $("cfgMask").addEventListener("click", function(ev){

@@ -32,9 +32,9 @@ import urllib.error
 import urllib.request
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, parse_qs
+from urllib.parse import urlparse, parse_qs, quote
 
-APP_VERSION = "1.2.1"
+APP_VERSION = "1.2.2"
 APP_NAME = "fnphoto-backup"
 DEFAULT_DATA_DIR = "/vol1/1000/dockers/rclone-photo-backup"
 DEFAULT_PORT = 18765
@@ -51,13 +51,17 @@ UPDATE_RESTART_WAIT = max(0.1, float(os.environ.get("PB_UPDATE_RESTART_WAIT") or
 UPDATE_RPC_TIMEOUT = max(1.0, float(os.environ.get("PB_UPDATE_RPC_TIMEOUT") or 15))
 UPDATE_PREPARE_TIMEOUT = max(1.0, float(os.environ.get("PB_UPDATE_PREPARE_TIMEOUT") or 180))
 
+# 环境自检：OpenList 是否安装/运行、是否配置了存储
+OPENLIST_HTTP_PORT = int(os.environ.get("PB_OPENLIST_HTTP_PORT") or 5244)
+ENV_CHECK_TTL = max(0.1, float(os.environ.get("PB_ENV_CHECK_SECS") or 10))
+SCHEDULER_TICK = max(0.2, float(os.environ.get("PB_SCHEDULER_TICK_SECS") or 10))
+
 DEFAULT_CONFIG = {
+    # 默认不预置任何备份目录映射：首次使用必须在面板「配置」中自行添加并保存
     # source / remote 为旧版单目录字段，保留用于兼容；实际以 mappings 为准
-    "source": "/vol3/1000/照片",
-    "remote": "openlist:/189/mynas",
-    "mappings": [
-        {"id": "default", "local": "/vol3/1000/照片", "remote": "openlist:/189/mynas", "enabled": True},
-    ],
+    "source": "",
+    "remote": "",
+    "mappings": [],
     "rclone_conf": "rclone.conf",
     "schedule_enabled": True,
     "schedule_time": "03:00",
@@ -597,6 +601,104 @@ def _install_log_write(path, text):
 # --------------------------------------------------------------------------
 # 备份管理器
 # --------------------------------------------------------------------------
+# --------------------------------------------------------------------------
+# 环境自检（OpenList / Docker）
+# --------------------------------------------------------------------------
+def _docker_bin():
+    """返回 docker 可执行文件路径；PB_DOCKER_BIN 可用于测试覆盖。"""
+    env = os.environ.get("PB_DOCKER_BIN")
+    if env is not None:
+        return env
+    return shutil.which("docker") or ("/usr/bin/docker" if os.path.exists("/usr/bin/docker") else "")
+
+
+def _http_get_quick(url, timeout=0.8, limit=1024):
+    """本地探测 GET，绕过系统代理；失败返回 None。"""
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        req = urllib.request.Request(url, headers={"User-Agent": "fnphoto-backup-env/%s" % APP_VERSION})
+        with opener.open(req, timeout=timeout) as r:
+            return r.read(limit)
+    except Exception:
+        return None
+
+
+def _openlist_ping(port=None, timeout=0.8):
+    """探测本机 OpenList 的 /ping 接口（默认 5244）。"""
+    try:
+        port = int(port) if port else OPENLIST_HTTP_PORT
+    except (TypeError, ValueError):
+        port = OPENLIST_HTTP_PORT
+    raw = _http_get_quick("http://127.0.0.1:%d/ping" % port, timeout=timeout)
+    if not raw:
+        return {"ok": False, "port": port, "version": ""}
+    txt = raw.decode("utf-8", "replace")
+    low = txt.lower()
+    if "pong" not in low and "openlist" not in low:
+        return {"ok": False, "port": port, "version": ""}
+    ver = ""
+    try:
+        js = json.loads(txt)
+        if isinstance(js, dict) and isinstance(js.get("data"), dict):
+            ver = str(js["data"].get("version") or "")
+    except Exception:
+        ver = ""
+    return {"ok": True, "port": port, "version": ver}
+
+
+def _pick_openlist_data_mount(mounts):
+    """从 docker inspect 的 Mounts 中挑出 OpenList 数据目录（宿主路径）。"""
+    best = (0, "")
+    for mt in (mounts or []):
+        if not isinstance(mt, dict):
+            continue
+        dest = str(mt.get("Destination") or "").rstrip("/")
+        src = str(mt.get("Source") or "")
+        if not dest or not src:
+            continue
+        score = 0
+        if dest.endswith("/openlist/data"):
+            score = 3
+        elif dest == "/data":
+            score = 2
+        elif dest.endswith("/data"):
+            score = 1
+        if score > best[0]:
+            best = (score, src)
+    return best[1]
+
+
+def _openlist_storage_count(data_dir):
+    """只读打开 OpenList 的 SQLite 库，统计 x_storages 行数；无法读取返回 None。"""
+    if not data_dir:
+        return None
+    cands = [os.path.join(data_dir, "data.db"),
+             os.path.join(data_dir, "data", "data.db")]
+    db = next((p for p in cands if os.path.isfile(p)), "")
+    if not db:
+        return None
+    try:
+        uri = "file:%s?mode=ro" % quote(db)
+        con = sqlite3.connect(uri, uri=True, timeout=2.0)
+        try:
+            con.execute("PRAGMA query_only=ON")
+            row = con.execute("SELECT COUNT(*) FROM x_storages").fetchone()
+            return int(row[0]) if row else 0
+        finally:
+            con.close()
+    except Exception:
+        try:
+            uri = "file:%s?mode=ro&immutable=1" % quote(db)
+            con = sqlite3.connect(uri, uri=True, timeout=1.0)
+            try:
+                row = con.execute("SELECT COUNT(*) FROM x_storages").fetchone()
+                return int(row[0]) if row else 0
+            finally:
+                con.close()
+        except Exception:
+            return None
+
+
 class BackupManager:
     def __init__(self, data_dir, port, rc_port):
         self.data_dir = os.path.abspath(data_dir)
@@ -621,6 +723,8 @@ class BackupManager:
         self._scan_cache = {}  # mapping_id -> {files, bytes, scan_ts, elapsed}
         self._pending_cache = (0.0, None)
         self._legacy_cache = (0.0, None)
+        self._env_cache = (0.0, None)
+        self._env_lock = threading.Lock()
         self._stop_evt = threading.Event()
 
         self._app_log_path = os.path.join(self.log_dir, "app.log")
@@ -714,13 +818,16 @@ class BackupManager:
                     src = str(data.get("source") or cfg["source"]).strip()
                     rem = str(data.get("remote") or cfg["remote"]).strip()
                     ms = []
-                    if src or rem:
+                    if src and rem:
                         ms.append({"id": "default", "local": src, "remote": rem, "enabled": True})
                     cfg["mappings"] = ms
                     migrated = True
                 if cfg["mappings"]:
                     cfg["source"] = cfg["mappings"][0]["local"]
                     cfg["remote"] = cfg["mappings"][0]["remote"]
+                else:
+                    cfg["source"] = ""
+                    cfg["remote"] = ""
                 if data.get("source") != cfg["source"] or data.get("remote") != cfg["remote"]:
                     migrated = True
             except Exception as e:
@@ -951,6 +1058,156 @@ class BackupManager:
         return c
 
     # ------------------------------------------------------------------
+    # 环境自检：OpenList 是否安装/运行、是否配置存储
+    # ------------------------------------------------------------------
+    def _openlist_container_inspect(self, name, timeout=5):
+        docker = _docker_bin()
+        if not docker:
+            return None
+        try:
+            res = subprocess.run([docker, "inspect", name], stdout=subprocess.PIPE,
+                                 stderr=subprocess.DEVNULL, timeout=timeout)
+        except Exception:
+            return None
+        if res.returncode != 0:
+            return None
+        try:
+            arr = json.loads(res.stdout.decode("utf-8", "replace"))
+            if isinstance(arr, list) and arr:
+                return arr[0]
+        except Exception:
+            pass
+        return None
+
+    def _openlist_detect(self):
+        """检测 OpenList 状态：not_installed / not_running / no_storage / ok / unknown。"""
+        info = {
+            "state": "unknown", "installed": False, "running": False,
+            "container": "", "image": "", "data_dir": "",
+            "storage_count": None, "storage_checked": False,
+            "version": "", "port": OPENLIST_HTTP_PORT,
+            "message": "",
+        }
+        docker = _docker_bin()
+        docker_ok = False
+        docker_err = ""
+        rows = []
+        if docker:
+            try:
+                res = subprocess.run(
+                    [docker, "ps", "-a", "--format", "{{.Names}}|{{.Image}}|{{.State}}"],
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=6)
+                if res.returncode == 0:
+                    docker_ok = True
+                    for line in res.stdout.decode("utf-8", "replace").splitlines():
+                        parts = line.strip().split("|")
+                        if len(parts) < 3:
+                            continue
+                        nm, img, stt = parts[0].strip(), parts[1].strip(), parts[2].strip().lower()
+                        if "openlist" in nm.lower() or "openlist" in img.lower():
+                            rows.append({"name": nm, "image": img, "state": stt})
+                else:
+                    docker_err = res.stderr.decode("utf-8", "replace").strip()[:200]
+            except Exception as e:
+                docker_err = str(e)[:200]
+
+        cont = None
+        for r in rows:
+            if r["state"] == "running":
+                cont = r
+                break
+        if cont is None and rows:
+            cont = rows[0]
+
+        if cont is not None:
+            info["installed"] = True
+            info["container"] = cont["name"]
+            info["image"] = cont["image"]
+            running = cont["state"] == "running"
+            detail = self._openlist_container_inspect(cont["name"])
+            if detail is not None:
+                st = detail.get("State") or {}
+                running = bool(st.get("Running"))
+                cfg = detail.get("Config") or {}
+                info["image"] = str(cfg.get("Image") or info["image"])
+                data_dir = _pick_openlist_data_mount(detail.get("Mounts"))
+                info["data_dir"] = data_dir
+                ports = ((detail.get("NetworkSettings") or {}).get("Ports") or {})
+                host_port = 0
+                for k, v in ports.items():
+                    if not str(k).startswith("5244/"):
+                        continue
+                    if isinstance(v, list) and v:
+                        try:
+                            host_port = int((v[0] or {}).get("HostPort") or 0)
+                        except (TypeError, ValueError):
+                            host_port = 0
+                if host_port:
+                    info["port"] = host_port
+            info["running"] = running
+            if not running:
+                info["state"] = "not_running"
+                info["message"] = "已检测到 OpenList（%s）但当前未运行，请先启动 OpenList。" % info["container"]
+                return info
+            if info["data_dir"]:
+                cnt = _openlist_storage_count(info["data_dir"])
+                if cnt is not None:
+                    info["storage_count"] = cnt
+                    info["storage_checked"] = True
+            # 探测端口拿版本（拿不到不影响状态）
+            ping = _openlist_ping(info["port"])
+            if ping.get("ok"):
+                info["version"] = ping.get("version") or ""
+            if info["storage_checked"] and info["storage_count"] == 0:
+                info["state"] = "no_storage"
+                info["message"] = "已检测到 OpenList 正在运行，但尚未配置任何存储。"
+                return info
+            info["state"] = "ok"
+            if info["storage_count"] is not None:
+                info["message"] = "OpenList 运行正常，已配置 %d 个存储。" % info["storage_count"]
+            else:
+                info["message"] = "已检测到 OpenList 正在运行。"
+            return info
+
+        # 没有匹配的 OpenList 容器：尝试直接探测本机端口
+        ping = _openlist_ping()
+        if ping.get("ok"):
+            info.update({
+                "state": "ok", "installed": True, "running": True,
+                "port": ping.get("port") or OPENLIST_HTTP_PORT,
+                "version": ping.get("version") or "",
+                "message": "已检测到 OpenList 服务（端口 %s）。" % (ping.get("port") or OPENLIST_HTTP_PORT),
+            })
+            return info
+        if docker and not docker_ok:
+            info["state"] = "unknown"
+            info["message"] = "无法通过 Docker 检测 OpenList 环境：%s" % (docker_err or "docker 不可用")
+            return info
+        info["state"] = "not_installed"
+        info["message"] = "未检测到 OpenList：请先安装并运行 OpenList、添加存储，并配置对应的 rclone remote。"
+        return info
+
+    def env_status(self, force=False):
+        t = time.time()
+        if not force and self._env_cache[1] is not None and t - self._env_cache[0] < ENV_CHECK_TTL:
+            return self._env_cache[1]
+        with self._env_lock:
+            t = time.time()
+            if not force and self._env_cache[1] is not None and t - self._env_cache[0] < ENV_CHECK_TTL:
+                return self._env_cache[1]
+            try:
+                ol = self._openlist_detect()
+            except Exception as e:
+                self._log_raw("env check failed: %r" % (e,))
+                ol = {"state": "unknown", "installed": False, "running": False,
+                      "container": "", "image": "", "data_dir": "", "storage_count": None,
+                      "storage_checked": False, "version": "", "port": OPENLIST_HTTP_PORT,
+                      "message": "环境检测失败：%s" % e}
+            res = {"openlist": ol, "checked_at": int(time.time())}
+            self._env_cache = (time.time(), res)
+            return res
+
+    # ------------------------------------------------------------------
     # 旧容器共存检测 / 接管
     # ------------------------------------------------------------------
     def legacy_status(self, force=False, timeout=6):
@@ -961,7 +1218,7 @@ class BackupManager:
         if not force and self._legacy_cache[1] is not None and t - self._legacy_cache[0] < 8:
             return self._legacy_cache[1]
         res = {"available": False, "name": name, "running": False, "restart": ""}
-        docker = shutil.which("docker") or ("/usr/bin/docker" if os.path.exists("/usr/bin/docker") else "")
+        docker = _docker_bin()
         if docker:
             try:
                 out = subprocess.run(
@@ -990,7 +1247,7 @@ class BackupManager:
                 self._log("legacy: docker 不可用，跳过旧容器处理")
             return st
         name = st["name"]
-        docker = shutil.which("docker") or "/usr/bin/docker"
+        docker = _docker_bin()
         if st.get("running"):
             self._log("legacy: 正在停止旧容器 %s ..." % name)
             try:
@@ -1815,7 +2072,7 @@ class BackupManager:
     # 调度
     # ------------------------------------------------------------------
     def _scheduler_loop(self):
-        while not self._stop_evt.wait(10):
+        while not self._stop_evt.wait(SCHEDULER_TICK):
             try:
                 self._scheduler_tick()
             except Exception as e:
@@ -1830,6 +2087,9 @@ class BackupManager:
         with self.lock:
             if self.job is not None and not self.job.get("finished"):
                 return
+        if not self._enabled_mappings():
+            # 首次使用尚未配置映射：跳过定时，避免每天失败通知；配置保存后当天即可触发
+            return
         st = str(cfg.get("schedule_time") or "03:00")
         if cst_hhmm() < st:
             return
@@ -1847,6 +2107,8 @@ class BackupManager:
     def next_run_ts(self):
         cfg = self.cfg
         if not cfg.get("schedule_enabled", True) or self.state == "paused":
+            return None
+        if not self._enabled_mappings():
             return None
         st = str(cfg.get("schedule_time") or "03:00")
         try:
@@ -2174,6 +2436,7 @@ class BackupManager:
                 "last_auto_date": self.db.meta_get("last_auto_date", ""),
             },
             "legacy": legacy,
+            "env": self.env_status(),
             "data_dir": self.data_dir,
         }
 

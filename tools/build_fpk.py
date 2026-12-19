@@ -28,7 +28,8 @@ TITLE = "Fn资料云备份"
 PORT = 18765
 DESC = ("把 NAS 本地目录每天自动增量备份到云端（经 OpenList WebDAV）：支持多条本地↔云端目录映射、软件自动更新（GitHub Release）、"
         "立即备份、暂停/继续/停止、剩余文件数与大小、实时速率、剩余时间、上传速度趋势图，"
-        "可设置每日定时与企微失败通知。桌面打开为控制面板。")
+        "可设置每日定时与企微失败通知。桌面打开为控制面板。"
+        "环境要求：需安装并运行 OpenList（或其他 rclone 支持的存储）并配置存储与 rclone remote；首次使用须在面板配置备份目录映射。")
 
 CMD_SCRIPTS = [
     "config_callback", "config_init", "install_callback", "install_init",
@@ -276,7 +277,10 @@ def build(version="1.0.0"):
         add_file(tf, "ICON_256.PNG", read(os.path.join(SRC, "ICON_256.PNG")))
         add_file(tf, "manifest", manifest)
         add_dir(tf, "wizard")
-        add_file(tf, "wizard/config", b"[]\n")
+        add_file(tf, "wizard/config", read(os.path.join(SRC, "wizard", "config")))
+        wiz_install = os.path.join(SRC, "wizard", "install")
+        if os.path.isfile(wiz_install):
+            add_file(tf, "wizard/install", read(wiz_install))
 
     sha = hashlib.sha256(read(fpk)).hexdigest()
     with open(fpk + ".sha256", "w") as f:

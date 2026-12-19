@@ -7,5 +7,6 @@ if [ -f "$DATA_DIR/rclone-linux-amd64" ] && [ ! -x "$DATA_DIR/rclone" ]; then
   cp -f "$DATA_DIR/rclone-linux-amd64" "$DATA_DIR/rclone" 2>/dev/null \
     && chmod 755 "$DATA_DIR/rclone" 2>/dev/null
 fi
+echo "$(date '+%F %T') [install_init] 环境要求：需安装并运行 OpenList（或其他 rclone 支持的存储）、配置存储与 rclone remote；首次使用请在控制面板配置备份目录映射" >> "$DATA_DIR/logs/app.log" 2>/dev/null
 echo "$(date '+%F %T') [install_init] ok (data=$DATA_DIR)" >> "$DATA_DIR/logs/app.log" 2>/dev/null
 exit 0
