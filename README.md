@@ -31,7 +31,6 @@
 /usr/trim/bin/appcenter-cli install-fpk /path/to/FnCloudBackup-1.3.0.fpk
 ```
 
-> 从旧版 `fnphoto-backup`（≤ v1.2.2）迁移：应用标识已更名为 `FnCloudBackup`，需先卸载旧应用再安装本版本。数据目录 `/vol1/1000/dockers/rclone-photo-backup` 会保留，已有目录映射、已同步清单与备份记录不受影响。
 
 应用数据保存在 `/vol1/1000/dockers/rclone-photo-backup`（可在启动参数 `--data-dir` 中修改）：
 
@@ -62,7 +61,7 @@
 - 首页顶部「配置」按钮左侧显示当前版本号，自动检测结果（`检测更新中…` / `已是最新版本` / `发现新版本 vX.Y.Z` / `检测更新失败`）也显示在该处，点击可打开配置弹窗查看更新详情。
 - 仅当 Release 标签（`vX.Y.Z`）高于当前版本、且同时包含 `FnCloudBackup-<版本>.fpk` 与对应的 `.sha256` 文件时才会安装。
 - 下载后校验 sha256，校验失败不会执行安装；安装前会等待备份任务空闲。
-- 通过 fnOS 应用中心守护进程的本地 RPC（unix socket `/run/com.trim.app.center.sock`）升级：`/rpc/v1/download/task` 解包本地 `.fpk` → `/rpc/v1/update/info` 校验升级信息 → `/rpc/v1/update/task` 启动升级（携带 `packageVerification.fingerprint` 作为 `signatureConfirmation`）。应用中心会停止旧版本并启动新版本；新版本启动时根据 `update-pending.json` 确认升级结果并写入历史记录。
+- 通过 fnOS 应用中心守护进程的本地 RPC（unix socket `/run/com.trim.app.center.sock`）升级：`/rpc/v1/download/task` 解包本地 `.fpk` → `/rpc/v1/update/info` 校验升级信息 → `/rpc/v1/update/task` 启动升级（携带 `packageVerification.fingerprint` 作为 `signatureConfirmation`）。应用中心会停止当前运行版本并启动新版本；新版本启动时根据 `update-pending.json` 确认升级结果并写入历史记录。
 - 注：`appcenter-cli install-fpk` 只能全新安装，对已安装应用会返回 code `10236`，无法用于升级。
 - 可在配置弹窗关闭「自动更新」，关闭后仍可手动点击「检查更新」。安装过程中应用会重启。
 - 更新失败会回写错误原因并自动退避重试；手动更新可随时重试。
